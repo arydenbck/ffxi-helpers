@@ -1,0 +1,35 @@
+# Tidy
+
+> ## ⬇️ Download
+> **[Download Tidy.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Tidy/Tidy.zip)** is all you need. Extract it into your Windower `addons/` folder, then load it in game with `//lua load tidy`.
+
+Inventory housekeeping for Windower 4.
+
+**Consolidate split stacks** - moves partial stacks from your other bags into Inventory so the game merges them, with space protection so Inventory never fills up.
+
+**Find duplicates across all your characters** - reads the saved data of the stock `findAll` addon, so `findAll` must be installed and have run on each character at least once.
+
+## Commands (`//tidy`)
+
+| Command | What it does |
+|---|---|
+| `//tidy [bag,bag]` | Consolidate duplicate stacks into Inventory (default: all bags except Inventory) |
+| `//tidy dry [bags]` | Preview only, moves nothing |
+| `//tidy stop` | Abort a run in progress |
+| `//tidy dupes [gear\|stackable] [name]` | Items held by 2+ characters |
+| `//tidy gearcheck [here] [name]` | Armor/weapons on 2+ characters, or in several copies on one (`here` = only gear the current character carries) |
+| `//tidy exclude <item name>` | Hide an item from the reports and box (`remove <name>`, `clear`, or no argument to list) |
+| `//tidy box [on\|off\|gear\|dupes\|here\|refresh\|page <n>\|lines <n>\|pos <x> <y>]` | Persistent on-screen report box |
+
+## On-screen box
+
+Shows the gearcheck (or dupes) report, paginated. Position, on/off state and mode are saved for all characters.
+
+- Left-click: next page. Right-click: previous page. Mouse wheel: change page. Left-drag: move.
+- Click the `(exc)` in front of an item to add it to the exclusion list.
+
+## Notes
+
+- The character you are logged in as is read live; other characters are only as current as their last `findAll` update.
+- `findAll` does not record augments, so several copies of one piece on a single character may be intentional.
+- Settings and the exclusion list are stored in `data/settings.xml`.
