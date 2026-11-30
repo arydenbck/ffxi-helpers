@@ -3,7 +3,7 @@
 > ## ⬇️ Download
 > **[Download Craft.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Craft/Craft.zip)** is all you need. Extract it into your Windower `addons/` folder, then load it in game with `//lua load craft`.
 
-Crafting automation for Windower 4, based on the stock Craft addon by Mojo (recipes from BG-Wiki.com), extended with a synth list and a queue countdown. The original BSD license and copyright notice are kept at the top of `craft.lua`. Recipes come from the `recipes` library that ships with Windower.
+Crafting automation for Windower 4, based on the stock Craft addon by Mojo (recipes from BG-Wiki.com), extended with a synth list and a queue countdown. The original BSD license and copyright notice are kept at the top of `craft.lua`. The recipe list (`recipes.lua`, 4,200+ recipes from BG-Wiki.com) is included in the zip.
 
 ## Commands (`//craft`)
 
@@ -34,3 +34,7 @@ Synth 3 of 12 starting - 9 remaining
 ```
 
 Only `make` and `repeat` entries are counted (not `put`). The counters reset when the queue empties or on `//craft clear`.
+
+## Updating recipes
+
+`tools/create_recipes.py` (with its helper `tools/slpp.py`) rebuilds `recipes.lua` from BG-Wiki. It needs Python 3 with `beautifulsoup4` and `lxml`, and reads your Windower `res/items.lua`. These tools are not needed to use the addon and are not in the zip.
