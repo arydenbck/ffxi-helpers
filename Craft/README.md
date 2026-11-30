@@ -37,4 +37,4 @@ Only `make` and `repeat` entries are counted (not `put`). The counters reset whe
 
 ## Updating recipes
 
-`tools/create_recipes.py` (with its helper `tools/slpp.py`) rebuilds `recipes.lua` from BG-Wiki. It needs Python 3 with `beautifulsoup4` and `lxml`, and reads your Windower `res/items.lua`. These tools are not needed to use the addon and are not in the zip.
+`tools/create_recipes.py` (with its helper `tools/slpp.py`) rebuilds `recipes.lua` from BG-Wiki. It needs Python 3 with `beautifulsoup4` and `lxml`, and reads your Windower `res/items.lua`. These tools are not needed to use the addon. `README_original.md` is the upstream Craft readme (v1.1.3).
