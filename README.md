@@ -12,9 +12,17 @@ Windower 4 addons for Final Fantasy XI.
 | [QuickTrade](QuickTrade/) | Quickly trade items to NPCs, with loop support | [QuickTrade.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/QuickTrade/QuickTrade.zip) |
 | [Tidy](Tidy/) | Consolidate split stacks and find duplicate items and gear across all your characters | [Tidy.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Tidy/Tidy.zip) |
 | [Craft](Craft/) | Crafting queue with a synth list and a remaining-synths countdown | [Craft.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Craft/Craft.zip) |
+| [GearInfo (fixed)](GearInfo/) | Fixes and performance work for Sebyg666's GearInfo: trust values from the game, no UI redraw, no `background` nil error, calculation fixes (overlay for the original addon) | [GearInfo.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/GearInfo/GearInfo.zip) |
+| [Pathos](Pathos/) | On-screen list of the Salvage / Salvage II pathos you still have, with optional auto-drop of cells you no longer need | [Pathos.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Pathos/Pathos.zip) |
 
 ## Installing
 
 1. Download the addon's zip from the table above.
 2. Extract it so the addon folder sits inside Windower's `addons/` directory (for example `addons/SkillUp/skillup.lua`).
-3. In game, run `//lua load skillup` (or `trusts` / `quicktrade` / `tidy` / `craft`).
+3. In game, run `//lua load skillup` (or `trusts` / `quicktrade` / `tidy` / `craft` / `pathos`).
+
+**GearInfo (fixed)** is different: it only contains the changed files, so install the original GearInfo first and extract the zip over it (see its README).
+
+## GearSwap notes and patches
+
+[GearSwap-Notes](GearSwap-Notes/) holds a performance and bug audit of GearSwap's non-job code, a review of the GearswapRevised fork, and small patch files (diffs only, no re-hosted code) with the test scripts used to check them.
