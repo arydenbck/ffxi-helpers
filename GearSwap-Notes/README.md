@@ -2,7 +2,7 @@
 
 A performance and bug audit of the non-job parts of Windower's **GearSwap** (core, Mote libraries, Mirdain-Include, organizer-lib, closetCleaner), a review of the **GearswapRevised** fork, and small patches that came out of it.
 
-> The code being patched belongs to its authors (GearSwap: Byrthnoth, BSD; GearswapRevised: its author; Mote libraries: Motenten). Nothing from those projects is re-hosted here: the patches are plain `diff -u` files you apply to your own copy.
+> The code being patched belongs to its authors (GearSwap: Byrthnoth, BSD; GearswapRevised: Rahvin; Mote libraries: Motenten). The patches are plain `diff -u` files you can apply to your own copy. The fully patched GearswapRevised is also hosted in [GearswapRevised-patched](../GearswapRevised-patched/), with credit and a licence note.
 
 | File | What it is |
 |---|---|

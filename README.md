@@ -13,13 +13,14 @@ Windower 4 addons for Final Fantasy XI.
 | [Tidy](Tidy/) | Consolidate split stacks and find duplicate items and gear across all your characters | [Tidy.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Tidy/Tidy.zip) |
 | [Craft](Craft/) | Crafting queue with a synth list and a remaining-synths countdown | [Craft.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Craft/Craft.zip) |
 | [GearInfo (fixed)](GearInfo/) | Fixes and performance work for Sebyg666's GearInfo: trust values from the game, no UI redraw, no `background` nil error, calculation fixes (overlay for the original addon) | [GearInfo.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/GearInfo/GearInfo.zip) |
+| [GearswapRevised (patched)](GearswapRevised-patched/) | Rahvin's faster GearSwap fork with six bug/performance fixes applied (replaces GearSwap; do not run both) | [GearswapRevised-patched.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/GearswapRevised-patched/GearswapRevised-patched.zip) |
 | [Pathos](Pathos/) | On-screen list of the Salvage / Salvage II pathos you still have, with optional auto-drop of cells you no longer need | [Pathos.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Pathos/Pathos.zip) |
 
 ## Installing
 
 1. Download the addon's zip from the table above.
 2. Extract it so the addon folder sits inside Windower's `addons/` directory (for example `addons/SkillUp/skillup.lua`).
-3. In game, run `//lua load skillup` (or `trusts` / `quicktrade` / `tidy` / `craft` / `pathos`).
+3. In game, run `//lua load skillup` (or `trusts` / `quicktrade` / `tidy` / `craft` / `pathos`; GearswapRevised loads as `GearswapRevised` after you unload GearSwap).
 
 **GearInfo (fixed)** is different: it only contains the changed files, so install the original GearInfo first and extract the zip over it (see its README).
 

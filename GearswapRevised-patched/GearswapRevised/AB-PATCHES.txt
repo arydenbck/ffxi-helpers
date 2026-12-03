@@ -1,0 +1,18 @@
+GearswapRevised 0.960 + local patches (applied 2026-12-02)
+=============================================================
+Base: GearswapRevised-main.zip, SHA-256 b3bc0c95d3bd0d87ecdc4614bb3ecae29c08b95cdb9dec3f306505b4fdf45846
+Every change is marked in the source with a comment beginning "AB patch".
+
+B2  flow.lua            send_action() and pretarget_delayed_cast() no longer index a command_registry entry
+                        that expired or was cleared during a cast_delay wait. They print "Action expired before
+                        it could be sent" and return, instead of raising an error.
+B3  helper_functions    Registry entries are stamped with a sub-second clock (registry_clock) in new_entry and
+                        aged from that stamp. Before, ages came from whole-second os.time() keys, so entries
+                        expired up to 1 s early or late.
+B7  triggers.lua        0x029: a despawned pet (get_mob_by_index -> nil) no longer raises.
+B8  packet_parsing      0x063 / 0x076: a buff id missing from res.buffs is skipped instead of raising.
+P5  triggers.lua        0x029: death-message set built once; only unable_to_use messages reach get_player().
+P7  targets.lua         Party membership cached for 0.5 s (was get_party() per resolved target); name lookup
+                        tests the cheap fields first and skips lower() when lengths differ; nil name no longer raises.
+
+Files changed: flow.lua, helper_functions.lua, triggers.lua, packet_parsing.lua, targets.lua. Nothing else.
