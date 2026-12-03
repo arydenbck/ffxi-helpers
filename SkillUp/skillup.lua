@@ -22,6 +22,35 @@ dofile(windower.addon_path..'libs/skillup_helpers.lua')
 -- require()'d here -- require() resolves at parse time, before the
 -- character name is known, so it can't build a per-character path.
 
+-- Everything this addon prints to chat is also appended to
+-- data/<character>/Saves/skillup_debug.log (the chat window can't be copied
+-- out, the file can). The guard stops log_debug_line's own error messages from
+-- recursing back into this wrapper.
+do
+    local real_add_to_chat = windower.add_to_chat
+    local in_log = false
+    windower.add_to_chat = function(mode, msg, ...)
+        if not in_log then
+            in_log = true
+            pcall(function()
+                local text = tostring(msg):gsub('\\cs%b()', ''):gsub('\\cr', ''):gsub('\30.', '')
+                log_debug_line('chat: '..text)
+            end)
+            in_log = false
+        end
+        return real_add_to_chat(mode, msg, ...)
+    end
+end
+
+-- Same for every command this addon sends to the game (/ma, /item, //cancel ...).
+do
+    local real_send_command = windower.send_command
+    windower.send_command = function(cmd, ...)
+        pcall(function() log_debug_line('send: '..tostring(cmd)) end)
+        return real_send_command(cmd, ...)
+    end
+end
+
 language = 'en'
 skill_packet_log_count = 0
 last_decide_and_act_time = nil
@@ -168,6 +197,7 @@ end
 windower.register_event('load', function()
     get_sets()
     rebuild_buffactive()
+    log_debug_line('=== SkillUp '..tostring(_addon.version)..' loaded ===')
 end)
 
 windower.register_event('unload', function()
@@ -236,6 +266,7 @@ function clear_pending_cast()
     pending_cast.target = nil
     pending_cast.sent_time = nil
     pending_cast.saw_start = false
+    pending_cast.retry_same = nil
 end
 
 -- Function: dump_action_event
@@ -296,9 +327,16 @@ end
 function handle_cast_success()
     local was_name = pending_cast.name
     local was_type = pending_cast.cast_type
+    local was_retry = pending_cast.retry_same
     clear_pending_cast()
     local ok, err = pcall(function()
         if not skilluprun then return end
+        if was_retry then
+            -- A toolbag was just opened: the tool is in inventory now, so run the
+            -- decision again for the same spell (short pause for the bag update).
+            decide_and_act(1.0)
+            return
+        end
         if pet_is_valid() and check_skill_cap() then
             if get_pet_mob() and get_pet_mob().name == "Luopan" then
                 cast_ja(345, 1.0)
@@ -328,7 +366,19 @@ function handle_cast_success()
             return
         end
         advance_skillup_count()
-        decide_and_act(was_name == 'Release' and RELEASE_POST_DELAY or post_cast_delay(was_name))
+        local after = (was_name == 'Release' and RELEASE_POST_DELAY or post_cast_delay(was_name))
+        if rotation_state.skillup_type == 'Ninjutsu' then
+            -- Ninjutsu decisions depend on state that updates a moment AFTER the cast
+            -- (the new Copy Image buff, the consumed tool in inventory). Deciding right
+            -- away saw the old state, so decide once it has settled instead of just
+            -- queueing the next command with a wait in front of it.
+            coroutine.schedule(function()
+                local ok2, err2 = pcall(decide_and_act, 0.2)
+                if not ok2 then log_debug_line('decide_and_act error: '..tostring(err2)) end
+            end, after)
+        else
+            decide_and_act(after)
+        end
     end)
     if not ok then
         windower.add_to_chat(167, 'SkillUp: error handling a successful cast ('..tostring(err)..') -- recovering instead of stalling.')
@@ -397,6 +447,9 @@ windower.register_event('action', function(act)
         windower.add_to_chat(167, 'actioncapture: action event fired, category='..tostring(act.category)..' -- logging to Saves/skillup_debug.log')
         dump_action_event(act)
     end
+    if pending_cast.active then
+        log_debug_line('action: category='..tostring(act.category)..' param='..tostring(act.param)..' | pending '..tostring(pending_cast.cast_type)..' '..tostring(pending_cast.name))
+    end
     if not pending_cast.active or not skilluprun then return end
     if pending_cast.cast_type == 'ws' then
         -- Confirmed via actioncapture: category=3 with message=225 is
@@ -423,6 +476,11 @@ windower.register_event('action', function(act)
         if ja and ja[language] == pending_cast.name and pending_cast.name ~= 'Release' then
             handle_cast_success()
         end
+        return
+    end
+    if pending_cast.cast_type == 'item' and pending_cast.retry_same then
+        -- Category 5 = item use finished (toolbag opened).
+        if act.category == 5 then handle_cast_success() end
         return
     end
     if pending_cast.cast_type ~= 'spell' then
@@ -500,6 +558,42 @@ end
 --   command (string) - the raw command string, e.g. "start Healing",
 --     "skillstop", or "setthreshold 50"
 -- Returns: none
+-- Function: explain_unregistered_spells
+-- Description: For every spell on the current category's saved whitelist that did
+--   not end up in the rotation, writes the reason to skillup_debug.log: not in the
+--   game data, not learned, not valid for the job/level (with the numbers), or
+--   filtered by the whitelist/offensive rules. Log file only -- no chat output.
+function explain_unregistered_spells()
+    local cat = rotation_state.skillup_type
+    local registered = {}
+    for _, n in ipairs(rotation_state.skillup_spells) do registered[n] = true end
+    local me = windower.ffxi.get_player()
+    local have = windower.ffxi.get_spells()
+    local list = (user_settings.user_spells and user_settings.user_spells[cat]) or {}
+    log_debug_line('rotation for '..cat..': whitelist = '..table.concat(list, ', ')..' | in rotation = '..(#rotation_state.skillup_spells > 0 and table.concat(rotation_state.skillup_spells, ', ') or '(none)'))
+    for _, n in ipairs(list) do
+        if not registered[n] then
+            local r = get_spell_by_name(n)
+            local why
+            if not r then
+                why = 'not found in game resources'
+            elseif not have[r.id] then
+                why = 'spell not learned (id '..tostring(r.id)..')'
+            elseif not spell_valid(r) then
+                local lv = r.levels or {}
+                why = 'not valid for current job/level: spell levels main-job-slot='..tostring(lv[me.main_job_id])
+                    ..' sub-job-slot='..tostring(lv[me.sub_job_id])..' | you: main_job_id='..tostring(me.main_job_id)
+                    ..' lv'..tostring(me.main_job_level)..', sub_job_id='..tostring(me.sub_job_id)
+                    ..' | targets Self='..tostring(r.targets and r.targets:contains('Self'))..' Enemy='..tostring(r.targets and r.targets:contains('Enemy'))
+                    ..' use_offensive='..tostring(addon_state.use_offensive)
+            else
+                why = 'valid and learned, but rejected by the whitelist rules'
+            end
+            log_debug_line('  not in rotation: '..n..' -- '..why)
+        end
+    end
+end
+
 function self_command(command)
     local commandArgs = command
     if #commandArgs:split(' ') >= 2 then
@@ -529,6 +623,8 @@ function self_command(command)
                         end
                     end
                 end
+                -- Log (file only) why any whitelisted spell did not make it into the rotation.
+                pcall(explain_unregistered_spells)
                 if not (#rotation_state.skillup_spells > 0) then
                     if os.clock() - (addon_state.last_missing_msg_time or 0) > 2 then
                         addon_state.last_missing_msg_time = os.clock()
@@ -548,6 +644,7 @@ function self_command(command)
                     skilluprun = false
                     return
                 end
+                su_note('starting '..rotation_state.skillup_type..' with '..#rotation_state.skillup_spells..' spell(s): '..table.concat(rotation_state.skillup_spells, ', '))
                 decide_and_act()
             end
         end
@@ -598,6 +695,8 @@ function self_command(command)
         end
     elseif command == 'startqueue' then
         start_or_resume_queue()
+    elseif command == 'diag' then
+        skillup_diag()
     elseif command == 'zfix' then
         addon_state.periodic_ui_refresh = not addon_state.periodic_ui_refresh
         if addon_state.periodic_ui_refresh then
@@ -1068,7 +1167,25 @@ end
 -- Returns: boolean or nil - true if valid, nil/falsy otherwise
 function spell_valid(tab)
     local valid_target = tab.targets:contains('Self') or (addon_state.use_offensive and tab.targets:contains('Enemy'))
-    if (tab.levels[windower.ffxi.get_player().main_job_id] and tab.levels[windower.ffxi.get_player().main_job_id] <= windower.ffxi.get_player().main_job_level or tab.levels[windower.ffxi.get_player().sub_job_id] and tab.levels[windower.ffxi.get_player().sub_job_id] <= windower.ffxi.get_player().main_job_level) and valid_target and
+    local me = windower.ffxi.get_player()
+    -- Main job: the spell's level must be <= your level. Spells listed at level 100
+    -- (e.g. Utsusemi: San) are Job Point gifts: castable at 99 once learned AND the
+    -- job has Job Points spent (get_player().job_points.<job>.jp_spent).
+    local main_req = tab.levels[me.main_job_id]
+    local main_ok = false
+    if main_req then
+        if main_req <= me.main_job_level then
+            main_ok = true
+        elseif main_req == 100 and me.main_job_level >= 99 and windower.ffxi.get_spells()[tab.id] then
+            local jp = me.job_points and me.main_job and me.job_points[me.main_job:lower()]
+            main_ok = (jp == nil) or ((jp.jp_spent or 0) > 0)   -- no job point data: trust "learned"
+        end
+    end
+    -- Sub job: compared against the SUB job's own level (this used to compare against
+    -- the main job level, admitting sub-job spells the sub job is too low to cast).
+    local sub_req = tab.levels[me.sub_job_id]
+    local sub_ok = sub_req and sub_req <= (me.sub_job_level or me.main_job_level)
+    if (main_ok or sub_ok) and valid_target and
         not tab.en:wmatch('Teleport-*|Warp*|Tractor*|Retrace|Escape|Geo-*|Sacrifice|Odin|Alexander|Recall-*') then
         return true
     end
@@ -1296,6 +1413,61 @@ end
 -- Parameters:
 --   wait_time (number or nil) - delay before sending the next action
 -- Returns: none
+-- Prints a short status line to chat, at most once per 2s per distinct message, so
+-- paths that used to stop silently (nothing in chat, nothing cast) now say why.
+su_note_last = {}
+function su_note(msg)
+    local now = os.clock()
+    if su_note_last[msg] and now - su_note_last[msg] < 2 then return end
+    su_note_last[msg] = now
+    windower.add_to_chat(123, 'SkillUp: '..msg)
+end
+
+-- //su diag -- dumps the state that decides whether a run casts anything.
+function skillup_diag()
+    local me = windower.ffxi.get_player()
+    local function add(m) windower.add_to_chat(123, 'SkillUp diag: '..m) end
+    add('version '..tostring(_addon.version)..' | running='..tostring(skilluprun)..' | type='..tostring(rotation_state.skillup_type)
+        ..' | testmode='..tostring(addon_state.test_mode)..' | toolbags='..tostring(addon_state.use_toolbags))
+    add('rotation: '..(#rotation_state.skillup_spells > 0 and table.concat(rotation_state.skillup_spells, ', ') or '(empty)')
+        ..' | index='..tostring(rotation_state.skillup_count))
+    add('queue: '..table.concat(rotation_state.skillup_queue or {}, ' > ')..' (at '..tostring(rotation_state.queue_index)..')')
+    add('pending_cast: active='..tostring(pending_cast.active)..' type='..tostring(pending_cast.cast_type)..' name='..tostring(pending_cast.name))
+    add('player: status='..tostring(get_player_status_string())..' mp='..tostring(me and me.vitals.mp)..'/'..tostring(me and me.vitals.max_mp))
+    -- Full dump of get_player() (log file only) to see which level / job point /
+    -- master level fields this Windower install exposes.
+    local function dump(t, indent, depth)
+        local keys = {}
+        for k in pairs(t) do keys[#keys + 1] = k end
+        table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+        for i, k in ipairs(keys) do
+            if i > 60 then log_debug_line(indent..'... ('..(#keys - 60)..' more)') break end
+            local v = t[k]
+            if type(v) == 'table' then
+                log_debug_line(indent..tostring(k)..' = {')
+                if depth < 3 then dump(v, indent..'    ', depth + 1) else log_debug_line(indent..'    ...') end
+                log_debug_line(indent..'}')
+            else
+                log_debug_line(indent..tostring(k)..' = '..tostring(v))
+            end
+        end
+    end
+    log_debug_line('--- get_player() dump ---')
+    if me then dump(me, '  ', 1) end
+    log_debug_line('--- end get_player() dump ---')
+    add('full get_player() field dump written to the log file')
+    local up = rotation_state.skillup_spells[rotation_state.skillup_count]
+    if up then
+        local r = get_spell_by_name(up)
+        add('next spell: '..up..' | mp_cost='..tostring(r and r.mp_cost)..' | skill='..tostring(r and r.skill)
+            ..' | usable='..tostring(r and spell_usable(r) and true or false))
+        if r and (r.skill == 39 or r.skill == 'Ninjutsu') then
+            local st, bag = nin_tool_status(up)
+            add('tools: '..tostring(st)..(bag and (' ('..bag..')') or '')..' | buffs to cancel: '..#active_ninjutsu_buff_ids(up))
+        end
+    end
+end
+
 function decide_and_act(wait_time)
     last_decide_and_act_time = os.clock()
     if not skilluprun then return end
@@ -1348,6 +1520,7 @@ function decide_and_act(wait_time)
     if upcoming_res and upcoming_res.mp_cost and upcoming_res.mp_cost > windower.ffxi.get_player().vitals.mp then
         if addon_state.skipped_spells:contains(upcoming) then
             addon_state.skipped_spells:clear()
+            su_note('not enough MP for '..tostring(upcoming)..' (needs '..tostring(upcoming_res.mp_cost)..', have '..tostring(windower.ffxi.get_player().vitals.mp)..')')
             if get_player_status_string() ~= 'Engaged' then
                 windower.send_command('input /heal on')
             else
@@ -1461,13 +1634,54 @@ function cast_upcoming_rotation_spell(wait_time)
         return
     end
     local spell_res = get_spell_by_name(name)
-    if spell_res and spell_res.skill == "Ninjutsu" then
+    -- res.spells[].skill is the numeric skill id (39 = Ninjutsu, same as the table
+    -- in self_command 'start'); comparing it to the string "Ninjutsu" was never true,
+    -- so the tool/toolbag check below never ran and every spell was sent as-is.
+    if spell_res and (spell_res.skill == 39 or spell_res.skill == "Ninjutsu") then
         local status, bag_name = nin_tool_status(name)
         if status == 'cast' then
+            -- The game refuses to recast some self-buffs while the effect is still up
+            -- (e.g. Utsusemi with shadows remaining), so drop the old effect first.
+            local ids = (skillup_cast_target(name) == '<me>') and active_ninjutsu_buff_ids(name) or {}
+            do
+                local names = {}
+                for _, id in ipairs((windower.ffxi.get_player().buffs) or {}) do
+                    names[#names + 1] = id..'='..tostring(res.buffs[id] and res.buffs[id].en)
+                end
+                log_debug_line('ninjutsu check: '..name..' -> cast | player buffs: '..table.concat(names, ', ')..' | cancelling '..#ids)
+            end
+            if #ids > 0 then
+                local remaining = (windower.ffxi.get_spell_recasts() or {})[spell_res.recast_id] or 0
+                if remaining > 0 then
+                    -- Still on recast: cancelling now would drop the shadows and the cast
+                    -- would be refused anyway. Wait and look again.
+                    local secs = math.min(5, math.max(1, remaining / 60))
+                    log_debug_line('ninjutsu: '..name..' on recast ('..tostring(remaining)..') -- not cancelling, rechecking in '..secs..'s')
+                    su_recast_token = (su_recast_token or 0) + 1
+                    local token = su_recast_token
+                    coroutine.schedule(function()
+                        if token == su_recast_token then
+                            local ok2, err2 = pcall(decide_and_act, 0.2)
+                            if not ok2 then log_debug_line('decide_and_act error: '..tostring(err2)) end
+                        end
+                    end, secs)
+                    return
+                end
+                for _, buff_id in ipairs(ids) do
+                    windower.send_command('cancel '..buff_id)
+                end
+                windower.add_to_chat(123, 'Canceling active effect before casting '..name)
+                wait_time = math.max(wait_time or 0, NIN_CANCEL_SETTLE_DELAY)
+            end
             cast_current_skillup_spell(wait_time)
         elseif status == 'unpack' then
             windower.add_to_chat(123, 'Opening '..bag_name..' for '..name)
             use_self_item(bag_name)
+            -- Opening a toolbag is not a cast: don't advance the rotation when it
+            -- resolves (retry the SAME spell, now that the tool is loose), and don't
+            -- sit out the full 8s+ generic timeout if the item event isn't seen.
+            pending_cast.retry_same = true
+            pending_cast.timeout = 3
         else
             windower.add_to_chat(123, 'No tool available for '..name..' -- skipping')
             advance_and_cast_skillup_spell(wait_time)
@@ -1575,6 +1789,61 @@ end
 --   'cast' (a loose tool is on hand, cast directly), 'unpack' (no loose
 --   tool, but a toolbag is available and toolbag use is enabled --
 --   bag_name is the toolbag to open), or 'none' (nothing usable)
+-- Ninjutsu self-buffs whose effect has to be cancelled before the spell can be
+-- cast again. The key is the spell name before the ':'; the value lists the buff
+-- name(s) it applies (res.buffs English names). A spell whose stem is also a buff
+-- name (e.g. Migawari) is matched by name even without an entry. Names that don't
+-- exist in res.buffs are ignored, so a wrong entry here can never cancel anything.
+NINJUTSU_SELF_BUFF_NAMES = {
+    ['Utsusemi'] = {'Copy Image*'},   -- '*' = prefix match: also 'Copy Image (2)', '(3)', '(4+)' ...
+    ['Migawari'] = {'Migawari'},
+    ['Monomi']   = {'Sneak'},
+    ['Tonko']    = {'Invisible'},
+    ['Myoshu']   = {'Subtle Blow Plus'},
+    ['Gekka']    = {'Enmity Boost'},
+    ['Yain']     = {'Enmity Douse'},
+    ['Kakka']    = {'Store TP'},
+}
+NIN_CANCEL_SETTLE_DELAY = 1.5   -- seconds between sending //cancel and the cast, so the server has dropped the buff
+
+-- Function: active_ninjutsu_buff_ids
+-- Description: Returns the ids of the currently active buffs that the given
+--   Ninjutsu self-buff spell would apply (see NINJUTSU_SELF_BUFF_NAMES).
+-- Parameters:
+--   spell_name (string) - e.g. "Utsusemi: Ni"
+-- Returns: table - list of buff ids to cancel (empty when nothing is active)
+function active_ninjutsu_buff_ids(spell_name)
+    local ids = {}
+    if not spell_name then return ids end
+    local stem = spell_name:match('^([^:]+)') or spell_name
+    local wanted, prefixes = {}, {}
+    for _, n in ipairs(NINJUTSU_SELF_BUFF_NAMES[stem] or {}) do
+        if n:sub(-1) == '*' then prefixes[#prefixes + 1] = n:sub(1, -2) else wanted[n] = true end
+    end
+    wanted[stem] = true
+    local function is_wanted(n)
+        if wanted[n] then return true end
+        for _, pre in ipairs(prefixes) do
+            if n:sub(1, #pre) == pre then return true end
+        end
+        return false
+    end
+    -- Read the live buff list (not buffactive, which is event-driven and can lag or
+    -- miss the Copy Image (n) swaps), and match each id by its resource name.
+    local me = windower.ffxi.get_player()
+    local seen = {}
+    for _, id in ipairs((me and me.buffs) or {}) do
+        local b = res.buffs[id]
+        local n = b and (b[language] or b.en)
+        if n and is_wanted(n) and not seen[id] then
+            seen[id] = true
+            ids[#ids + 1] = id
+        end
+    end
+    table.sort(ids)
+    return ids
+end
+
 function nin_tool_status(name)
     local tools = NINJUTSU_TOOL_MAP[name]
     if not tools then
@@ -3723,6 +3992,20 @@ windower.register_event('incoming text', function(original, modified, original_m
     if addon_state.debug_action_msg and modified and modified:lower():find('skill') then
         log_debug_line('incoming text: '..modified)
     end
+    if modified and pending_cast.active then
+        -- The game's own reply to what we just sent (e.g. "Unable to cast spells at
+        -- this time", "...is not ready yet") is the quickest way to see why a cast failed.
+        pcall(function()
+            local clean = modified:gsub('\30.', '')
+            local l = clean:lower()
+            -- Only lines that can explain a failed cast; never other players' chat.
+            if not clean:find('%]<') and not clean:find('^%S*%s*<[^>]+>') and (l:find('cast') or l:find('unable') or l:find('ready')
+                or l:find('recast') or l:find('interrupt') or l:find('cannot') or l:find('tool') or l:find('lacks')
+                or l:find('shadow') or l:find('already') or l:find('effect') or l:find('utsusemi') or l:find('toolbag')) then
+                log_debug_line('game: '..clean)
+            end
+        end)
+    end
     if modified then
         -- FFXI/Windower embeds \30<byte> color-code control sequences between
         -- individual words in chat text (e.g. right between "Player" and
@@ -3842,6 +4125,7 @@ windower.register_event('prerender',function()
     end
     if pending_cast.active and pending_cast.sent_time
         and os.clock() - pending_cast.sent_time > (pending_cast.timeout or 8) then
+        log_debug_line('pending cast timed out (no action event): '..tostring(pending_cast.cast_type)..' '..tostring(pending_cast.name))
         handle_cast_success()
     end
     frame_count = frame_count + 1
