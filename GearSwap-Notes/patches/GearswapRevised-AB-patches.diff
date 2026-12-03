@@ -1,0 +1,262 @@
+--- a/flow.lua
++++ b/flow.lua
+@@ -340,7 +340,15 @@
+ function pretarget_delayed_cast(ts)
+     ts = tonumber(ts)
+     if ts then
+-        equip_sets('precast',ts,command_registry[ts].spell)
++        -- AB patch (B2): the entry can be gone by the time the @wait fires (expired, cancelled,
++        -- or cleared by an incapacitating buff). Indexing it raised an error and lost the cast silently.
++        local entry = command_registry[ts]
++        if not entry then
++            msg.addon_msg(123,'Action expired before it could be sent (pretarget delay).')
++            msg.debugging('pretarget_delayed_cast: no command_registry entry for '..tostring(ts))
++            return
++        end
++        equip_sets('precast',ts,entry.spell)
+     else
+         msg.debugging("Bad index passed to pretarget_delayed_cast")
+     end
+@@ -406,6 +414,14 @@
+ ---- none
+ -----------------------------------------------------------------------------------
+ function send_action(ts)
+-    command_registry[ts].midaction = true
+-    equip_sets('midcast',ts,command_registry[ts].spell)
++    -- AB patch (B2): same guard as pretarget_delayed_cast. With cast_delay() in a precast hook, the
++    -- entry can disappear during the wait; the unguarded index threw before the packet was sent.
++    local entry = command_registry[ts]
++    if not entry then
++        msg.addon_msg(123,'Action expired before it could be sent (precast delay).')
++        msg.debugging('send_action: no command_registry entry for '..tostring(ts))
++        return
++    end
++    entry.midaction = true
++    equip_sets('midcast',ts,entry.spell)
+ end
+--- a/helper_functions.lua
++++ b/helper_functions.lua
+@@ -794,18 +794,32 @@
+ local cmd_reg = {}
+ Command_Registry = {}
+ 
++-- AB patch (B3): wall clock with sub-second resolution for command_registry ages.
++-- socket is GearSwap's own global (GearswapRevised.lua); os.clock is the fallback.
++function registry_clock()
++    if socket and socket.gettime then return socket.gettime() end
++    return os.clock()
++end
++
+ function Command_Registry.new()
+     local new_instance = {_self={last_removed=os.clock()}}
+     local function remove_old_entries (t)
+         -- Removes old command registry entries.
++        -- AB patch (B3): ages are measured from a sub-second clock stamped in new_entry. The keys are
++        -- os.time() seconds, so an entry created late in a second looked up to a second older than it was
++        -- and could expire early, ahead of its own delayed cast or its midcast/aftercast.
++        local now_hr = registry_clock()
+         for i,v in pairs(t) do
+             local lim = (type(v) == 'table' and (v.spell and v.spell.cast_time and v.spell.cast_time*1.1+2 or
+                 v.spell and v.spell.prefix=='/pet' and 5 or
+                 v.spell and v.spell.action_type and delay_map_to_action_type[v.spell.action_type] or
+                 3) + (v.pretarget_cast_delay or 0) + (v.precast_cast_delay or 0))
+                 -- Sets it to normal casting time + 10% +1 for anything with a defined cast_time, or 1 if there is no defined cast time.
+-            if tonumber(i) and os.time()-i >= lim then
+-                cmd_reg.delete_entry(t,i)
++            if tonumber(i) then
++                local age = (type(v) == 'table' and v.created) and (now_hr - v.created) or (os.time()-i)
++                if age >= lim then
++                    cmd_reg.delete_entry(t,i)
++                end
+             end
+         end
+         return os.clock()
+@@ -838,7 +852,7 @@
+     while rawget(self,ts) do
+         ts = ts+0.001
+     end
+-    rawset(self,ts,{pretarget_cast_delay=0, precast_cast_delay=0, cancel_spell=false, new_target=false, current_event='nascent', spell=sp, timestamp=ts,target_arrow={x=0,y=0,z=0}})
++    rawset(self,ts,{pretarget_cast_delay=0, precast_cast_delay=0, cancel_spell=false, new_target=false, current_event='nascent', spell=sp, timestamp=ts, created=registry_clock(), target_arrow={x=0,y=0,z=0}})
+     if debugging.command_registry then
+         msg.addon_msg(123,'Creating a new command_registry entry: '..windower.to_shift_jis(tostring(ts)..' '..tostring(self[ts])))
+     end
+--- a/triggers.lua
++++ b/triggers.lua
+@@ -288,21 +288,19 @@
+ --Returns:
+ ---- none
+ -----------------------------------------------------------------------------------
++-- AB patch (P5): built once; the handler used to build this table for every action message.
++local death_message_ids = S{6,20,113,406,605,646}
++
+ parse.i[0x029] = function (data)
+     if gearswap_disabled then return end
++    -- AB patch (P5): read only the two fields the early checks need. The rest of the packet is read
++    -- later, and only for the few messages that get that far.
+     local arr = {}
+-    arr.actor_id = data:unpack('I',0x05)
+     arr.target_id = data:unpack('I',0x09)
+-    arr.param_1 = data:unpack('I',0x0D)
+-    arr.param_2 = data:unpack('I',0x11)%64 -- First 6 bits
+-    arr.param_3 = math.floor(data:unpack('I',0x11)/64) -- Rest
+-    arr.actor_index = data:unpack('H',0x15)
+-    arr.target_index = data:unpack('H',0x17)
+     arr.message_id = data:unpack('H',0x19)%32768
+ 
+-
+     windower.debug('action message')
+-    if T{6,20,113,406,605,646}:contains(arr.message_id) then -- death messages
++    if death_message_ids:contains(arr.message_id) then -- death messages
+         local ts,tab = command_registry:delete_by_id(arr.target_id)
+         if tab and tab.spell and tab.spell.prefix == '/pet' then
+             equip_sets('pet_aftercast',nil,tab.spell)
+@@ -312,15 +310,19 @@
+         return
+     end
+ 
++    -- AB patch (P5): the only thing past this point acts on an unable_to_use message, so every other
++    -- message returns here, before get_player() builds its table. The actor filter has no side effects,
++    -- so running it after this test changes nothing for the messages that matter.
++    if not unable_to_use:contains(arr.message_id) then return end
++
++    arr.actor_id = data:unpack('I',0x05)
+     local tempplay = windower.ffxi.get_player()
+     local prefix = ''
+     if arr.actor_id ~= tempplay.id then
+-        if tempplay.pet_index then
+-            if arr.actor_id ~= windower.ffxi.get_mob_by_index(tempplay.pet_index).id then
+-                return
+-            else
+-                prefix = 'pet_'
+-            end
++        -- AB patch (B7): get_mob_by_index returns nil once the pet has despawned; indexing .id raised.
++        local pet_mob = tempplay.pet_index and windower.ffxi.get_mob_by_index(tempplay.pet_index)
++        if pet_mob and arr.actor_id == pet_mob.id then
++            prefix = 'pet_'
+         else
+             return
+         end
+--- a/packet_parsing.lua
++++ b/packet_parsing.lua
+@@ -489,15 +489,20 @@
+         for i=1,32 do
+             local buff_id = data:unpack('H',i*2+7)
+             if buff_id ~= 255 and buff_id ~= 0 then -- 255 is used for "no buff"
+-                local t = data:unpack('I',i*4+0x45)/60
+-                newbuffs[i] = setmetatable({
+-                    name=res.buffs[buff_id].name,
+-                    buff=copy_entry(res.buffs[buff_id]),
+-                    id=buff_id,
+-                    time=t,
+-                    date=os.date('*t',t),
+-                    },
+-                    buff_details_mt)
++                local buff_res = res.buffs[buff_id]
++                -- AB patch (B8): an id missing from the resources threw here and left newbuffs half built.
++                -- Unknown ids are skipped, as convert_buff_list already does for buffactive.
++                if buff_res then
++                    local t = data:unpack('I',i*4+0x45)/60
++                    newbuffs[i] = setmetatable({
++                        name=buff_res.name,
++                        buff=copy_entry(buff_res),
++                        id=buff_id,
++                        time=t,
++                        date=os.date('*t',t),
++                        },
++                        buff_details_mt)
++                end
+             end
+         end
+         if seen_0x063_type9 then
+@@ -622,11 +627,14 @@
+                 local buff_id = data:byte(i*48+5+16+n-1) + 256*( math.floor( data:byte(i*48+5+8+ math.floor((n-1)/4)) / 4^((n-1)%4) )%4)
+                 if buff_id ~= 255 and buff_id ~= 0 then
+                     _ExtraPartyData.buffs[index][n] = buff_id
+-                    _ExtraPartyData.buff_details[index][n] = {
+-                        name=res.buffs[buff_id].name,
+-                        buff=copy_entry(res.buffs[buff_id]),
+-                        id=buff_id,
+-                    }
++                    -- AB patch (B8): skip the details for an id the resources do not know.
++                    if res.buffs[buff_id] then
++                        _ExtraPartyData.buff_details[index][n] = {
++                            name=res.buffs[buff_id].name,
++                            buff=copy_entry(res.buffs[buff_id]),
++                            id=buff_id,
++                        }
++                    end
+                 end
+             end
+ 
+--- a/targets.lua
++++ b/targets.lua
+@@ -27,6 +27,31 @@
+ 
+ -- Target Processing --
+ 
++-- AB patch (P7): party membership by mob id, rebuilt at most every PARTY_CACHE_TTL seconds.
++-- target_complete used to call windower.ffxi.get_party() (which builds a table for every member)
++-- on every target it resolved. 1 = alliance member, 2 = party member (also an alliance member).
++local PARTY_CACHE_TTL = 0.5
++local party_cache, party_cache_time = nil, 0
++local function party_membership()
++    local now = (socket and socket.gettime) and socket.gettime() or os.clock()
++    if party_cache and now >= party_cache_time and now - party_cache_time < PARTY_CACHE_TTL then
++        return party_cache
++    end
++    local map = {}
++    local j = windower.ffxi.get_party()
++    for i,v in pairs(j) do
++        if type(v) == 'table' and v.mob then
++            if i:sub(1,1) == 'p' then
++                map[v.mob.id] = 2
++            elseif not map[v.mob.id] then
++                map[v.mob.id] = 1
++            end
++        end
++    end
++    party_cache, party_cache_time = map, now
++    return map
++end
++
+ function valid_target(targ)
+     local spelltarget = {}
+ 
+@@ -44,9 +69,13 @@
+             return spelltarget
+         elseif targ ~= '' then
+             local targ_name = targ:lower()
++            local targ_len = #targ_name
+             local mob_array = windower.ffxi.get_mob_array()
+             for i,v in pairs(mob_array) do
+-                if v.name:lower()==targ_name and (not v.is_npc or v.spawn_type == 14) then
++                -- AB patch (P7): cheap tests first. The PC/trust test and the length test skip the
++                -- lower() string that was built for every mob in range; a nil name no longer raises.
++                local mob_name = v.name
++                if (not v.is_npc or v.spawn_type == 14) and mob_name and #mob_name == targ_len and mob_name:lower()==targ_name then
+                     spelltarget = target_complete(v)
+                     spelltarget.raw = targ
+                     return spelltarget
+@@ -65,16 +94,12 @@
+     if not mob_table.id then
+         mob_table.type = 'NONE'
+     else
+-        local j = windower.ffxi.get_party()
+-        
+-        for i,v in pairs(j) do
+-            if type(v) == 'table' and v.mob then
+-                if v.mob.id == mob_table.id then
+-                    mob_table.isallymember = true
+-                    if i:sub(1,1) == 'p' then
+-                        mob_table.ispartymember = true
+-                    end
+-                end
++        -- AB patch (P7): membership comes from the short-lived cache above.
++        local member = party_membership()[mob_table.id]
++        if member then
++            mob_table.isallymember = true
++            if member == 2 then
++                mob_table.ispartymember = true
+             end
+         end
+     ------------------------------------------------------------------------------------------------------------------------------------

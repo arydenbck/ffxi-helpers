@@ -1,0 +1,54 @@
+--- a/libs/Mote-Utility.lua
++++ b/libs/Mote-Utility.lua
+@@ -35,12 +35,18 @@
+             send_command('cancel sneak')
+         elseif spell.english == 'Sneak' and spell.target.type == 'SELF' and buffactive.sneak then
+             send_command('cancel sneak')
+-        elseif spell.english == ('Stoneskin') then
+-            send_command('@wait 1.0;cancel stoneskin')
+-        elseif spell.english:startswith('Monomi') then
+-            send_command('@wait 1.7;cancel sneak')
+-        elseif spell.english == 'Utsusemi: Ichi' then
+-            send_command('@wait 1.7;cancel copy image,copy image (2)')
++        -- Local fix: cancel a conflicting buff only when it is actually up, and cancel it BEFORE the cast
++        -- (cast_delay, as the Spectral Jig branch does). The old '@wait N;cancel X' fired mid-cast for a slow
++        -- spell; with Fast Cast the spell lands first and the cancel strips the buff that was just gained.
++        elseif spell.english == 'Stoneskin' and buffactive.stoneskin then
++            cast_delay(0.2)
++            send_command('cancel stoneskin')
++        elseif spell.english:startswith('Monomi') and buffactive.sneak then
++            cast_delay(0.2)
++            send_command('cancel sneak')
++        elseif spell.english == 'Utsusemi: Ichi' and (buffactive['copy image'] or buffactive['copy image (2)']) then
++            cast_delay(0.2)
++            send_command('cancel copy image,copy image (2)')
+         elseif (spell.english == 'Trance' or spell.type=='Waltz') and buffactive['saber dance'] then
+             cast_delay(0.2)
+             send_command('cancel saber dance')
+--- a/libs/rev1/Mote-Utility.lua
++++ b/libs/rev1/Mote-Utility.lua
+@@ -35,12 +35,18 @@
+ 			send_command('cancel sneak')
+ 		elseif spell.english == 'Sneak' and spell.target.type == 'SELF' and buffactive.sneak then
+ 			send_command('cancel sneak')
+-		elseif spell.english == ('Stoneskin') then
+-			send_command('@wait 1.0;cancel stoneskin')
+-		elseif spell.english:startswith('Monomi') then
+-			send_command('@wait 1.7;cancel sneak')
+-		elseif spell.english == 'Utsusemi: Ichi' then
+-			send_command('@wait 1.7;cancel copy image*')
++		-- Local fix: cancel a conflicting buff only when it is actually up, and cancel it BEFORE the cast
++		-- (cast_delay, as the Spectral Jig branch does). The old '@wait N;cancel X' fired mid-cast for a slow
++		-- spell; with Fast Cast the spell lands first and the cancel strips the buff that was just gained.
++		elseif spell.english == 'Stoneskin' and buffactive.stoneskin then
++			cast_delay(0.2)
++			send_command('cancel stoneskin')
++		elseif spell.english:startswith('Monomi') and buffactive.sneak then
++			cast_delay(0.2)
++			send_command('cancel sneak')
++		elseif spell.english == 'Utsusemi: Ichi' and (buffactive['copy image'] or buffactive['copy image (2)']) then
++			cast_delay(0.2)
++			send_command('cancel copy image*')
+ 		elseif (spell.english == 'Trance' or spell.type=='Waltz') and buffactive['saber dance'] then
+ 			cast_delay(0.2)
+ 			send_command('cancel saber dance')
