@@ -2146,6 +2146,9 @@ end
 -- Parameters: none
 -- Returns: none (mutates/replaces the global settings_ui table)
 function destroy_settings_ui()
+    -- The drag cache holds references to these objects; drop it so the next
+    -- frame can't call :pos() on a destroyed texts object (texts.lua 'm' nil).
+    drag_offsets_cache = nil
     if settings_ui.border then settings_ui.border:destroy() end
     if settings_ui.backdrop then settings_ui.backdrop:destroy() end
     if settings_ui.header_panel then settings_ui.header_panel:destroy() end
@@ -2320,6 +2323,9 @@ end
 -- Parameters: none
 -- Returns: none
 function rebuild_settings_grid()
+    -- The drag cache holds references to these objects; drop it so the next
+    -- frame can't call :pos() on a destroyed texts object (texts.lua 'm' nil).
+    drag_offsets_cache = nil
     for _, t in ipairs(settings_ui.columns) do t:destroy() end
     settings_ui.columns = {}
     settings_ui.column_data = {}
@@ -2578,6 +2584,9 @@ end
 NOTE_WRAP_CHARS = 52
 
 function rebuild_settings_sub_tabs()
+    -- The drag cache holds references to these objects; drop it so the next
+    -- frame can't call :pos() on a destroyed texts object (texts.lua 'm' nil).
+    drag_offsets_cache = nil
     for _, t in pairs(settings_ui.sub_tabs) do t:destroy() end
     settings_ui.sub_tabs = {}
     if settings_ui.singing_options then
@@ -3346,7 +3355,13 @@ end
 -- Returns: none
 function apply_drag_offsets_cache(cache, dx, dy)
     for _, entry in pairs(cache) do
-        entry.obj:pos(settings_origin_x + entry.dx, settings_origin_y + entry.dy)
+        -- Safety net: if an object was destroyed behind our back, discard the
+        -- cache (it is rebuilt next frame) instead of raising a Lua error.
+        local ok = pcall(entry.obj.pos, entry.obj, settings_origin_x + entry.dx, settings_origin_y + entry.dy)
+        if not ok then
+            drag_offsets_cache = nil
+            break
+        end
     end
     settings_ui.content_right = settings_ui.content_right + dx
     if settings_ui.tabs_y then settings_ui.tabs_y = settings_ui.tabs_y + dy end
