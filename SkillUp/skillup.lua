@@ -1581,9 +1581,11 @@ function nin_tool_status(name)
         windower.add_to_chat(123, 'nin_tool_status: no tool data for '..tostring(name)..' -- add a verified entry to NINJUTSU_TOOL_MAP before whitelisting it')
         return 'none'
     end
-    local tb = res.items[NINJUTSU_TOOL_ITEM_IDS[tools.primary]] and res.items[NINJUTSU_TOOL_ITEM_IDS[tools.primary]][language]
-    local utb = res.items[NINJUTSU_TOOL_ITEM_IDS[tools.universal]] and res.items[NINJUTSU_TOOL_ITEM_IDS[tools.universal]][language]
-    if (tb and has_item_name(tb)) or (utb and has_item_name(utb)) then
+    -- Loose tools are looked up by NAME (tools.primary / tools.universal ARE the items' English names).
+    -- NINJUTSU_TOOL_ITEM_IDS looks like toolbag item ids (5308-5319, 5417, 5734, 5863-5869), so resolving
+    -- them as loose tools made a toolbag in the bag count as a loose tool: status came back 'cast', the spell was
+    -- sent with no tools, and the 'unpack' branch below was never reached.
+    if has_item_name(tools.primary) or has_item_name(tools.universal) then
         return 'cast'
     end
     if not addon_state.use_toolbags then
