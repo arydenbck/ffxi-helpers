@@ -1,0 +1,2383 @@
+--- a/battlemod.lua
++++ b/battlemod.lua
+@@ -13,7 +13,7 @@
+ require 'parse_action_packet'
+ require 'statics'
+ 
+-_addon.version = '3.34'
++_addon.version = '3.34-ab1'
+ _addon.name = 'BattleMod'
+ _addon.author = 'Byrth, SnickySnacks, Kenshi'
+ _addon.commands = {'bm','battlemod'}
+@@ -92,7 +92,8 @@
+         elseif command:lower() == 'colortest' then
+             local counter = 0
+             local line = ''
+-            for n = 1, 262 do
++            local loc_col
++            for n = 1, 508 do
+                 if not color_redundant:contains(n) and not black_colors:contains(n) then
+                     if n <= 255 then
+                         loc_col = string.char(0x1F, n)
+@@ -102,7 +103,7 @@
+                     line = line..loc_col..string.format('%03d ', n)
+                     counter = counter + 1
+                 end
+-                if counter == 16 or n == 262 then
++                if counter == 16 or n == 508 then
+                     windower.add_to_chat(6, line)
+                     counter = 0
+                     line = ''
+@@ -123,7 +124,7 @@
+             print('               * sumdamage          - Sums condensed damage if true, comma-separated if false ('..tostring(sumdamage)..')')
+             print('               * condensecrits      - Condenses critical hits and normal hits together ('..tostring(condensecrits)..')')
+             print('           4. cancelmulti           - Cancels multiple consecutive identical lines ('..tostring(cancelmulti)..')')
+-            print('           5. showonernames         - Shows the name of the owner on pet messages ('..tostring(showownernames)..')')
++            print('           5. showownernames        - Shows the name of the owner on pet messages ('..tostring(showownernames)..')')
+             print('           6. crafting              - Enables early display of crafting results ('..tostring(crafting)..')')
+             print('           7. showblocks            - Shows if a hit was blocked with shield ('..tostring(showblocks)..')')
+             print('           8. showguards            - Shows if a hit was guarded ('..tostring(showguards)..')')
+@@ -141,7 +142,7 @@
+     local redcol = color%256
+     
+     if redcol == 121 and cancelmulti then
+-        a,z = string.find(original,'Equipment changed')
++        local a = string.find(original,'Equipment changed')
+         
+         if a and not block_equip then
+             flip_block_equip:schedule(1)
+@@ -150,9 +151,9 @@
+             modified = true
+         end
+     elseif redcol == 123 and cancelmulti then
+-        a,z = string.find(original,'You were unable to change your equipped items')
+-        b,z = string.find(original,'You cannot use that command while viewing the chat log')
+-        c,z = string.find(original,'You must close the currently open window to use that command')
++        local a = string.find(original,'You were unable to change your equipped items')
++        local b = string.find(original,'You cannot use that command while viewing the chat log')
++        local c = string.find(original,'You must close the currently open window to use that command')
+         
+         if (a or b or c) and not block_cannot then
+             flip_block_cannot:schedule(1)
+@@ -238,7 +239,7 @@
+     if tempplayer then
+         if tempplayer.main_job ~= 'NONE' then
+             filterload(tempplayer.main_job)
+-        elseif windower.ffxi.get_mob_by_id(tempplayer.id)['race'] == 0 then
++        elseif (windower.ffxi.get_mob_by_id(tempplayer.id) or {}).race == 0 then
+             filterload('MON')
+         else
+             filterload('DEFAULT')
+@@ -290,26 +291,23 @@
+ 
+ ------- NOUNS AND PLURAL ENTITIES -------    
+     elseif id == 0x00E then
+-        local mob_id = original:unpack('I',0x05)
++        -- AB patch: read the mask first and bail out; common_nouns/plural_entities are sets now
+         local mask = original:unpack('C',0x0B)
+-        local chat_info = original:unpack('C',0x28)
+         if bit.band(mask,4) == 4 then
++            local mob_id = original:unpack('I',0x05)
++            local chat_info = original:unpack('C',0x28)
+             if bit.band(chat_info,32) == 0 and not common_nouns:contains(mob_id) then
+-                table.insert(common_nouns, mob_id)
++                common_nouns:add(mob_id)
+             elseif bit.band(chat_info,64) == 64 and not plural_entities:contains(mob_id) then
+-                table.insert(plural_entities, mob_id)
++                plural_entities:add(mob_id)
+             elseif bit.band(chat_info,64) == 0 and plural_entities:contains(mob_id) then --Gears can change their grammatical number when they lose 2 gear?
+-                for i, v in pairs(plural_entities) do
+-                    if v == mob_id then
+-                        table.remove(plural_entities, i)
+-                        break
+-                    end
+-                end
++                plural_entities:remove(mob_id)
+             end
+         end
+     elseif id == 0x00B then --Reset tables on Zoning
+-        common_nouns = T{}
+-        plural_entities = T{}
++        common_nouns = FS{}
++        plural_entities = FS{}
++        player_info_flush()
+         
+ ------- ACTION MESSAGE -------
+     elseif id == 0x29 then
+@@ -325,6 +323,7 @@
+         am.message_id = original:unpack('H',0x19)
+         --am.message_id = original:unpack('H',0x19)%2^15 -- Cut off the most significant bit
+         
++        player_info_flush()
+         local actor = player_info(am.actor_id)
+         local target = player_info(am.target_id)
+         local actor_article = common_nouns:contains(am.actor_id) and 'The ' or ''
+@@ -336,7 +335,7 @@
+         
+         if not actor or not target then -- If the actor or target table is nil, ignore the packet
+         elseif am.message_id == 800 then -- Spirit bond message
+-            local status = color_it(res.buffs[am.param_1][language],color_arr.statuscol)
++            local status = color_it((res.buffs[am.param_1] or {})[language] or '',color_arr.statuscol)
+             local targ = color_it(target.name or '',color_arr[target.owner or target.type])
+             local number = am.param_2
+             local color = color_filt(res.action_messages[am.message_id].color, am.target_id==Self.id)
+@@ -379,12 +378,15 @@
+                 antideduplication(outstr, am)
+             end
+             
+-            if enfeebling:contains(am.param_1) and res.buffs[am.param_1] then
+-                status = color_it(res.buffs[am.param_1][lang],color_arr.enfeebcol)
++            -- AB patch: unknown buff ids no longer throw
++            local buff = res.buffs[am.param_1]
++            local bname = buff and buff[lang] or ('buff '..tostring(am.param_1))
++            if enfeebling:contains(am.param_1) and buff then
++                status = color_it(bname,color_arr.enfeebcol)
+             elseif color_arr.statuscol == rcol then
+-                status = color_it(res.buffs[am.param_1][lang],string.char(0x1F,191))
++                status = color_it(bname,string.char(0x1F,191))
+             else
+-                status = color_it(res.buffs[am.param_1][lang],color_arr.statuscol)
++                status = color_it(bname,color_arr.statuscol)
+             end
+             
+             if not multi_actor[status] then multi_actor[status] = player_info(am.actor_id) end
+@@ -427,7 +429,7 @@
+             
+             if fields.status then
+                 if log_form_messages:contains(am.message_id) then
+-                    status = res.buffs[am.param_1].english_log
++                    status = (res.buffs[am.param_1] or {}).english_log or ''
+                 else
+                     status = nf(res.buffs[am.param_1],language)
+                 end
+@@ -470,9 +472,9 @@
+             
+             if am.message_id > 169 and am.message_id <179 then
+                 if am.param_1 > 2147483647 then
+-                    skill = 'to be level -1 ('..ratings_arr[am.param_2-63]..')'
++                    skill = 'to be level -1 ('..(ratings_arr[am.param_2-63] or '?')..')'
+                 else
+-                    skill = 'to be level '..am.param_1..' ('..ratings_arr[am.param_2-63]..')'
++                    skill = 'to be level '..am.param_1..' ('..(ratings_arr[am.param_2-63] or '?')..')'
+                 end
+             end
+             outstr = (clean_msg(outstr
+@@ -537,7 +539,8 @@
+         
+     ------------- JOB INFO ----------------
+     elseif id == 0x01B then
+-        filterload(res.jobs[original:byte(9)][language..'_short'])
++        local job = res.jobs[original:byte(9)]
++        if job then filterload(job[language..'_short']) end
+     end
+ end)
+ 
+@@ -556,9 +559,12 @@
+ end
+ 
+ function antideduplication(msg, data)
+-    local status = res.buffs[data.param_1].en
++    local buff = res.buffs[data.param_1]
++    if not buff then return end -- AB patch: unknown buff id
++    local status = buff.en
+     local actor = player_info(data.actor_id)
+     local target = player_info(data.target_id)
++    if not target.name then return end
+     local target_article = common_nouns:contains(data.target_id) and 'The ' or ''
+     msg = (clean_msg(msg
+         :gsub('${status}',status)
+--- a/parse_action_packet.lua
++++ b/parse_action_packet.lua
+@@ -1,4 +1,39 @@
++-- AB patch (BattleMod audit): constant lookup tables hoisted to module level. They used to be
++-- rebuilt with T{}/S{} on every call (several per displayed line). FS is defined in generic_helpers.lua.
++local SET_CRIT_KICK       = FS{1,67}
++local SET_EFFECT_0_3      = FS{0,1,2,3}
++local MAGIC_BURST_MSGS    = FS{252,265,268,269,271,272,274,275,379,650,747}
++local MISS_MSGS           = FS{158,188,245,324,592,658}
++local NOEFFECT_MSGS       = FS{75,114,156,189,248,283,312,323,336,355,408,422,423,425,659}
++local TOOFAR_MSGS         = FS{78,198,328}
++local COUNTER_MSGS        = FS{33,606}
++local SIMPLIFY_SKIP       = FS{23,64,133,204,210,211,212,213,214,350,442,516,531,557,565,582}
++local SIMPLIFY_STATUS     = FS{93,273,522,653,654,655,656,85,284,75,114,156,189,248,283,312,323,336,351,355,408,422,423,425,453,659,158,245,324,658}
++local SIMPLIFY_ABILITY    = FS{129,152,161,162,163,165,229,384,453,603,652,798}
++local STEAL_ITEM_MSGS     = FS{125,593,594,595,596,597,598,599}
++local STEAL_MSGS          = FS{593,594,595,596,597,598,599}
++local SIMPLIFY_ACTRTARG   = FS{129,152,153,160,161,162,163,164,165,166,167,168,229,244,652}
++local DESPOIL_MSG = {[593] = 'Attack Down', [594] = 'Defense Down', [595] = 'Magic Atk. Down', [596] = 'Magic Def. Down', [597] = 'Evasion Down', [598] = 'Accuracy Down', [599] = 'Slow',}
++local PREFIX_CATS_A       = FS{1,3,4,6,11,13,14,15}
++local PREFIX_CATS_B       = FS{3,4,6,11,13,14,15}
++local PREFIX_CATS_C       = FS{1,3,11}
++local CAT_START_PARAM     = FS{7,8,9}
++local CAT_ACT_PARAM       = FS{3,4,5,6,11,13,14,15}
++local CAT_SPELL           = FS{4,8}
++local CAT_JA              = FS{6,14,15}
++local CAT_WS              = FS{3,7,11}
++local CAT_ITEM            = FS{5,9}
++local GREEK_MOB_IDS       = FS{3123,3124,3125,3126}
++
++-- Read-only view over a resource row: writes (spell.name, spell.item, ...) land on the view, never on
++-- the shared res.* table, while reads still fall through to the row (and any resources-library aliases).
++local function rview(row)
++    if row == nil then return nil end
++    return setmetatable({}, {__index = row})
++end
++
+ function parse_action_packet(act)
++    player_info_flush() -- AB patch: one party snapshot per action packet
+     -- Make a function that returns the action array with additional information
+         -- actor : type, name, is_npc
+         -- target : type, name, is_npc
+@@ -45,7 +80,7 @@
+                     m.message = 0
+                     m.add_effect_message = 0
+                 end
+-                if m.spike_effect_message ~= 0 and not check_filter(v.target[1],act.actor,act.category,m.message) then
++                if m.spike_effect_message ~= 0 and not check_filter(v.target[1],act.actor,act.category,m.spike_effect_message) then
+                     m.spike_effect_message = 0
+                 end
+                 if condensedamage and n > 1 then -- Damage/Action condensation within one target
+@@ -53,8 +88,8 @@
+                         local r = v.actions[q]
+ 
+                         if r.message ~= 0 and m.message ~= 0 then
+-                            if m.message == r.message or (condensecrits and S{1,67}:contains(m.message) and S{1,67}:contains(r.message)) then 
+-                                if (m.effect == r.effect) or (S{1,67}:contains(m.message) and S{0,1,2,3}:contains(m.effect) and S{0,1,2,3}:contains(r.effect)) then  -- combine kicks and crits
++                            if m.message == r.message or (condensecrits and SET_CRIT_KICK:contains(m.message) and SET_CRIT_KICK:contains(r.message)) then 
++                                if (m.effect == r.effect) or (SET_CRIT_KICK:contains(m.message) and SET_EFFECT_0_3:contains(m.effect) and SET_EFFECT_0_3:contains(r.effect)) then  -- combine kicks and crits
+                                      if m.reaction == r.reaction then --or (S{8,10}:contains(m.reaction) and S{8,10}:contains(r.reaction)) then  -- combine hits and guards
+ --                                        windower.add_to_chat(8, 'Condensed: '..m.message..':'..r.message..' - '..m.effect..':'..r.effect..' - '..m.reaction..':'..r.reaction)
+                                         r.number = r.number + 1
+@@ -97,7 +132,7 @@
+                             end
+                         end
+                         if m.has_spike_effect and r.spike_effect_message ~= 0 then
+-                            if r.spike_effect_effect == r.spike_effect_effect and m.spike_effect_message == r.spike_effect_message and m.spike_effect_message ~= 0 then
++                            if m.spike_effect_effect == r.spike_effect_effect and m.spike_effect_message == r.spike_effect_message and m.spike_effect_message ~= 0 then
+                                 r.spike_effect_number = r.spike_effect_number + 1
+                                 if not sumdamage then
+                                     r.cspike_effect_param = (r.cspike_effect_param or r.spike_effect_param)..', '..m.spike_effect_param
+@@ -122,7 +157,7 @@
+                 tempact.message = 0
+                 tempact.add_effect_message = 0
+             end
+-            if tempact.spike_effect_message ~= 0 and not check_filter(v.target[1],act.actor,act.category,tempact.message) then
++            if tempact.spike_effect_message ~= 0 and not check_filter(v.target[1],act.actor,act.category,tempact.spike_effect_message) then
+                 tempact.spike_effect_message = 0
+             end
+             tempact.number = 1
+@@ -143,23 +178,36 @@
+             end
+         end
+         
+-        if condensetargets and i > 1 then
++
++        -- AB patch: only single-action targets are folded into an earlier target, and only when folding loses
++        -- nothing: the add-effect/spike parts must be absent or identical. The old code blanked actions[1].message
++        -- only, which left a target with target[1] == nil and still-live add-effect/extra actions, then indexed it.
++        if condensetargets and i > 1 and #v.actions == 1 then
++            local va = v.actions[1]
+             for n=1,i-1 do
+                 local m = act.targets[n]
+-                --windower.add_to_chat(8,m.actions[1].message..'  '..v.actions[1].message)
+-                if (v.actions[1].message == m.actions[1].message and v.actions[1].param == m.actions[1].param) or
+-                    (message_map[m.actions[1].message] and message_map[m.actions[1].message]:contains(v.actions[1].message) and v.actions[1].param == m.actions[1].param) or
+-                    (message_map[m.actions[1].message] and message_map[m.actions[1].message]:contains(v.actions[1].message) and v.actions[1].param == m.actions[1].param) then
++                local ma = m.actions[1]
++                if m.target[1] and va.param == ma.param
++                   and (va.add_effect_message == 0
++                        or (va.add_effect_message == ma.add_effect_message and va.add_effect_param == ma.add_effect_param))
++                   and (va.spike_effect_message == 0
++                        or (va.spike_effect_message == ma.spike_effect_message and va.spike_effect_param == ma.spike_effect_param))
++                   and (va.message == ma.message
++                        or (message_map[ma.message] and message_map[ma.message]:contains(va.message))) then
+                     m.target[#m.target+1] = v.target[1]
+                     v.target[1] = nil
+-                    v.actions[1].message = 0
++                    va.message = 0
++                    va.add_effect_message = 0
++                    va.spike_effect_message = 0
++                    break
+                 end
+             end
+         end
+     end
+     
+-    for i,v in pairs(act.targets) do
+-        for n,m in pairs(v.actions) do
++    for i,v in ipairs(act.targets) do
++      if v.target[1] then -- AB patch: condensed targets were folded into an earlier one
++        for n,m in ipairs(v.actions) do
+             if m.message ~= 0 and res.action_messages[m.message] ~= nil then
+                 local col = res.action_messages[m.message].color
+                 local targ = assemble_targets(act.actor,v.target,act.category,m.message)
+@@ -191,10 +239,7 @@
+                 elseif m.message == 435 or m.message == 436 then m.simp_name = act.action.name..' (JAs)'
+                 elseif m.message == 437 or m.message == 438 then m.simp_name = act.action.name..' (JAs and TP)'
+                 elseif m.message == 439 or m.message == 440 then m.simp_name = act.action.name..' (SPs, JAs, TP, and MP)'
+-                elseif T{252,265,268,269,271,272,274,275,379,650,747}:contains(m.message) then m.simp_name = 'Magic Burst! '..act.action.name
+-                elseif not act.action then
+-                   m.simp_name = ''
+-                   act.action = {}
++                elseif MAGIC_BURST_MSGS:contains(m.message) then m.simp_name = 'Magic Burst! '..act.action.name
+                 else m.simp_name = act.action.name or ''
+                 end
+ 
+@@ -219,7 +264,7 @@
+                 end
+                 
+                 -- Some messages uses the english log version of the buff
+-                if not simplify and log_form_messages:contains(m.message) then
++                if not simplify and log_form_messages:contains(m.message) and res.buffs[m.param] then
+                     m.status = res.buffs[m.param].enl
+                 end
+ 
+@@ -240,7 +285,7 @@
+                     targ = 'A barrier pulsates around '..targ
+                 elseif m.message == 780 and simplify then
+                     targ = 'Takes aim on '..targ
+-                elseif T{158,188,245,324,592,658}:contains(m.message) and simplify then
++                elseif MISS_MSGS:contains(m.message) and simplify then
+                     -- When you miss a WS or JA. Relevant for condensed battle.
+                     m.status = 'Miss' --- This probably doesn't work due to the if a==nil statement below.
+                 elseif m.message == 653 or m.message == 654 then
+@@ -256,14 +301,14 @@
+                 elseif m.message == 351 then
+                     m.status = color_it('status ailments',color_arr['statuscol'])
+                     m.simp_name = color_it('remedy',color_arr['itemcol'])
+-                elseif T{75,114,156,189,248,283,312,323,336,355,408,422,423,425,659}:contains(m.message) then
++                elseif NOEFFECT_MSGS:contains(m.message) then
+                     m.status = color_it('No effect',color_arr['statuscol']) -- The status code for "No Effect" is 255, so it might actually work without this line
+                 end
+                 if m.message == 188 then
+                     m.simp_name = m.simp_name..' (Miss)'
+             --    elseif m.message == 189 then
+             --        m.simp_name = m.simp_name..' (No Effect)'
+-                elseif T{78,198,328}:contains(m.message) then
++                elseif TOOFAR_MSGS:contains(m.message) then
+                     m.simp_name = '(Too Far)'
+                 end
+                 local msg,numb = simplify_message(m.message), ''
+@@ -333,7 +378,7 @@
+                         m.message = 0
+                     end
+             end
+-            if m.has_add_effect and m.add_effect_message ~= 0 and add_effect_valid[act.category] then
++            if m.has_add_effect and m.add_effect_message ~= 0 and add_effect_valid[act.category] and res.action_messages[m.add_effect_message] then
+                 local targ = assemble_targets(act.actor,v.target,act.category,m.add_effect_message,m.has_add_effect)
+                 local col = res.action_messages[m.add_effect_message].color
+                 local color = color_filt(col,v.target[1].id==Self.id)
+@@ -384,7 +429,7 @@
+                         end
+                 end
+             end
+-            if m.has_spike_effect and m.spike_effect_message ~= 0 and spike_effect_valid[act.category] then
++            if m.has_spike_effect and m.spike_effect_message ~= 0 and spike_effect_valid[act.category] and res.action_messages[m.spike_effect_message] then
+                 local targ = assemble_targets(act.actor,v.target,act.category,m.spike_effect_message, m.has_spike_effect)
+                 local col = res.action_messages[m.spike_effect_message].color
+                 local color = color_filt(col,act.actor.id==Self.id)
+@@ -392,7 +437,7 @@
+                 local actor = act.actor
+                 if m.spike_effect_message == 14 then 
+                     m.simp_spike_name = 'from counter'
+-                elseif T{33,606}:contains(m.spike_effect_message) then
++                elseif COUNTER_MSGS:contains(m.spike_effect_message) then
+                     m.simp_spike_name = 'counter'
+                     actor = v.target[1] --Counter dmg is done by the target, fix for coloring the dmg
+                 elseif m.spike_effect_message == 592 then
+@@ -442,6 +487,7 @@
+                 end
+             end
+         end
++      end
+     end
+     
+     return act
+@@ -493,26 +539,26 @@
+ 
+ function simplify_message(msg_ID)
+     local msg = res.action_messages[msg_ID][language]
+-    local fields = fieldsearch(msg)
++    local fields = fieldsearch_copy(msg) -- AB patch: memoized scan, private copy because we modify it below
+ 
+-    if simplify and not T{23,64,133,204,210,211,212,213,214,350,442,516,531,557,565,582}:contains(msg_ID) then
+-        if T{93,273,522,653,654,655,656,85,284,75,114,156,189,248,283,312,323,336,351,355,408,422,423,425,453,659,158,245,324,658}:contains(msg_ID) then
++    if simplify and not SIMPLIFY_SKIP:contains(msg_ID) then
++        if SIMPLIFY_STATUS:contains(msg_ID) then
+             fields.status = true
+         end
+         if msg_ID == 31 or msg_ID == 798 or msg_ID == 799 then
+             fields.actor = true
+         end
+         if (msg_ID > 287 and msg_ID < 303) or (msg_ID > 384 and msg_ID < 399) or (msg_ID > 766 and msg_ID < 771) or
+-            T{129,152,161,162,163,165,229,384,453,603,652,798}:contains(msg_ID) then
++            SIMPLIFY_ABILITY:contains(msg_ID) then
+                 fields.ability = true
+         end
+         
+-        if T{125,593,594,595,596,597,598,599}:contains(msg_ID) then
++        if STEAL_ITEM_MSGS:contains(msg_ID) then
+             fields.ability = true
+             fields.item = true
+         end
+         
+-        if T{129,152,153,160,161,162,163,164,165,166,167,168,229,244,652}:contains(msg_ID) then
++        if SIMPLIFY_ACTRTARG:contains(msg_ID) then
+             fields.actor  = true
+             fields.target = true
+         end
+@@ -521,10 +567,9 @@
+             fields.number = true
+         end
+ 
+-        local Despoil_msg = {[593] = 'Attack Down', [594] = 'Defense Down', [595] = 'Magic Atk. Down', [596] = 'Magic Def. Down', [597] = 'Evasion Down', [598] = 'Accuracy Down', [599] = 'Slow',}
+         if line_full and fields.number and fields.target and fields.actor then
+             msg = line_full
+-        elseif line_aoebuff and fields.status and fields.target then --and fields.actor then -- and (fields.spell or fields.ability or fields.item or fields.weapon_skill) then
++        elseif line_aoebuff and fields.status and fields.target then
+             msg = line_aoebuff
+         elseif line_item and fields.item2 then
+             if fields.number then
+@@ -533,14 +578,14 @@
+                 msg = line_item
+             end
+         elseif line_steal and fields.item and fields.ability then
+-            if T{593,594,595,596,597,598,599}:contains(msg_ID) then
+-                msg = line_steal..''..string.char(0x07)..'AE: '..color_it(Despoil_msg[msg_ID],color_arr['statuscol'])
++            if STEAL_MSGS:contains(msg_ID) then
++                msg = line_steal..''..string.char(0x07)..'AE: '..color_it(DESPOIL_MSG[msg_ID],color_arr['statuscol'])
+             else
+                 msg = line_steal
+             end
+         elseif line_nonumber and not fields.number then
+             msg = line_nonumber
+-        elseif line_aoe and T{264}:contains(msg_ID) then
++        elseif line_aoe and msg_ID == 264 then
+             msg = line_aoe
+         elseif line_noactor and not fields.actor and (fields.spell or fields.ability or fields.item or fields.weapon_skill) then
+             msg = line_noactor
+@@ -562,7 +607,8 @@
+ function assemble_targets(actor,targs,category,msg,add_effect)
+     local targets = {}
+     local samename = {}
+-    local targets_list = T{}
++    local targets_list = FS{} -- AB patch: set + running count instead of a T{} list scanned linearly
++    local targets_count = 0
+     for i,v in pairs(targs) do
+     -- Done in two loops so that the ands and commas don't get out of place.
+     -- This loop filters out unwanted targets.
+@@ -582,15 +628,16 @@
+                 end
+             end
+             if not targets_list:contains(v.index) then
+-                table.insert(targets_list, v.index)
++                targets_list:add(v.index)
++                targets_count = targets_count + 1
+             end
+         end
+         if add_effect then break end
+     end
+     local out_str
+     
+-    if targetnumber and #targets_list > 1 then
+-        out_str = '{'..#targets_list..'}: '
++    if targetnumber and targets_count > 1 then
++        out_str = '{'..targets_count..'}: '
+     else
+         out_str = ''
+     end
+@@ -629,6 +676,47 @@
+     end
+ end
+ 
++-- AB patch: the party is snapshotted once per action packet / 0x029 message (player_info_flush() is called
++-- at the start of each) instead of calling windower.ffxi.get_party() 1-4 times per entity. The snapshot
++-- also carries the *current* Domain/Reive/Besieged state; the old code read Self.buffs, which was only
++-- captured at load/login and so went stale. A short TTL covers callers that do not flush explicitly.
++local party_snapshot = nil
++local party_snapshot_t = 0
++local PARTY_TTL = 0.25
++
++function player_info_flush()
++    party_snapshot = nil
++end
++
++local function get_party_snapshot()
++    local now = os.clock()
++    if party_snapshot and (now - party_snapshot_t) < PARTY_TTL then
++        return party_snapshot
++    end
++    local snap = {slot = {}, member = {}, pet = {}, fellow = {}, domain = false}
++    local me = windower.ffxi.get_player()
++    if me then
++        Self = me
++        if me.buffs then
++            for _,b in pairs(me.buffs) do
++                if domain_buffs:contains(b) then snap.domain = true break end
++            end
++        end
++    end
++    for key,v in pairs(windower.ffxi.get_party()) do
++        if type(v) == 'table' and v.mob then
++            local mob = v.mob
++            snap.slot[mob.id] = key
++            snap.member[mob.id] = true
++            if mob.pet_index then snap.pet[mob.pet_index] = {key = key, name = mob.name} end
++            if mob.fellow_index then snap.fellow[mob.fellow_index] = {key = key, name = mob.name} end
++        end
++    end
++    party_snapshot = snap
++    party_snapshot_t = now
++    return snap
++end
++
+ function player_info(id)
+     local player_table = windower.ffxi.get_mob_by_id(id)
+     local typ,dmg,owner,filt,owner_name
+@@ -637,19 +725,19 @@
+         return {name=nil,id=nil,index=nil,is_npc=nil,type='debug',damage=nil,owner=nil, owner_name=nil,race=nil}
+     end
+     
+-    for i,v in pairs(windower.ffxi.get_party()) do
+-        if type(v) == 'table' and v.mob and v.mob.id == player_table.id then
+-            typ = i
+-            if i == 'p0' then
+-                filt = 'me'
+-                dmg = 'mydmg'
+-            elseif i:sub(1,1) == 'p' then
+-                filt = 'party'
+-                dmg = 'partydmg'
+-            else
+-                filt = 'alliance'
+-                dmg = 'allydmg'
+-            end
++    local snap = get_party_snapshot()
++    local key = snap.slot[player_table.id]
++    if key then
++        typ = key
++        if key == 'p0' then
++            filt = 'me'
++            dmg = 'mydmg'
++        elseif key:sub(1,1) == 'p' then
++            filt = 'party'
++            dmg = 'partydmg'
++        else
++            filt = 'alliance'
++            dmg = 'allydmg'
+         end
+     end
+     
+@@ -660,25 +748,25 @@
+                 filt = 'other_pets'
+                 owner = 'other'
+                 dmg = 'otherdmg'
+-                for i,v in pairs(windower.ffxi.get_party()) do
+-                    if type(v) == 'table' and v.mob and v.mob.pet_index and v.mob.pet_index == player_table.index then
+-                        if i == 'p0' then
+-                            typ = 'my_pet'
+-                            filt = 'my_pet'
+-                            dmg = 'mydmg'
+-                        end
+-                        owner = i
+-                        owner_name = showownernames and ' ('..color_it(v.mob.name, color_arr[owner or typ])..')'
+-                        break
+-                    elseif type(v) == 'table' and v.mob and v.mob.fellow_index and v.mob.fellow_index == player_table.index then
+-                        if i == 'p0' then
++                local own = snap.pet[player_table.index]
++                if own then
++                    if own.key == 'p0' then
++                        typ = 'my_pet'
++                        filt = 'my_pet'
++                        dmg = 'mydmg'
++                    end
++                    owner = own.key
++                    owner_name = showownernames and ' ('..color_it(own.name, color_arr[owner or typ])..')'
++                else
++                    own = snap.fellow[player_table.index]
++                    if own then
++                        if own.key == 'p0' then
+                             typ = 'my_fellow'
+                             filt = 'my_fellow'
+                             dmg = 'mydmg'
+                         end
+-                        owner = i
+-                        owner_name = showownernames and ' ('..color_it(v.mob.name, color_arr[owner or typ])..')'
+-                        break
++                        owner = own.key
++                        owner_name = showownernames and ' ('..color_it(own.name, color_arr[owner or typ])..')'
+                     end
+                 end
+             else
+@@ -687,22 +775,12 @@
+                 dmg = 'mobdmg'
+                 
+                 if filter.enemies then
+-                    for i,v in pairs(Self.buffs) do
+-                        if domain_buffs:contains(v) then
+-                            -- If you are in Domain Invasion, or a Reive, or various other places
+-                            -- then all monsters should be considered enemies.
+-                            filt = 'enemies'
+-                            break
+-                        end
+-                    end
+-                    
+-                    if filt ~= 'enemies' then
+-                        for i,v in pairs(windower.ffxi.get_party()) do
+-                            if type(v) == 'table' and nf(v.mob,'id') == player_table.claim_id then
+-                                filt = 'enemies'
+-                                break
+-                            end
+-                        end
++                    if snap.domain then
++                        -- If you are in Domain Invasion, or a Reive, or various other places
++                        -- then all monsters should be considered enemies.
++                        filt = 'enemies'
++                    elseif snap.member[player_table.claim_id] then
++                        filt = 'enemies'
+                     end
+                 end
+             end
+@@ -720,9 +798,9 @@
+     local spell, abil_ID, effect_val = {}
+     local msg_ID = act.targets[1].actions[1].message
+ 
+-    if T{7,8,9}:contains(act['category']) then
++    if CAT_START_PARAM:contains(act['category']) then
+         abil_ID = act.targets[1].actions[1].param
+-    elseif T{3,4,5,6,11,13,14,15}:contains(act.category) then
++    elseif CAT_ACT_PARAM:contains(act.category) then
+         abil_ID = act.param
+         effect_val = act.targets[1].actions[1].param
+     end
+@@ -732,14 +810,14 @@
+         spell.german = spell.english
+         spell.japanese = spell.english
+         spell.french = spell.english
+-    elseif act.category == 2 and act.category == 12 then
++    elseif act.category == 2 or act.category == 12 then -- AB patch: was "== 2 and == 12", never true
+         if msg_ID == 77 then
+-            spell = res.job_abilities[171] -- Sange
++            spell = rview(res.job_abilities[171]) -- Sange
+             if spell then
+                 spell.name = color_it(spell[language],color_arr.abilcol)
+             end
+         elseif msg_ID == 157 then
+-            spell = res.job_abilities[60] -- Barrage
++            spell = rview(res.job_abilities[60]) -- Barrage
+             if spell then
+                 spell.name = color_it(spell[language],color_arr.abilcol)
+             end
+@@ -761,17 +839,17 @@
+         spell.french = spell.english
+     else
+         if not res.action_messages[msg_ID] then
+-            if T{4,8}:contains(act['category']) then
++            if CAT_SPELL:contains(act['category']) then
+                 spell = res.spells[abil_ID]
+-            elseif T{6,14,15}:contains(act['category']) or T{7,13}:contains(act['category']) and false then
++            elseif CAT_JA:contains(act['category']) then
+                 spell = res.job_abilities[abil_ID] -- May have to correct for charmed pets some day, but I'm not sure there are any monsters with TP moves that give no message.
+-            elseif T{3,7,11}:contains(act['category']) then
++            elseif CAT_WS:contains(act['category']) then
+                 if abil_ID < 256 then
+                     spell = res.weapon_skills[abil_ID] -- May have to correct for charmed pets some day, but I'm not sure there are any monsters with TP moves that give no message.
+                 else
+                     spell = res.monster_abilities[abil_ID]
+                 end
+-            elseif T{5,9}:contains(act['category']) then
++            elseif CAT_ITEM:contains(act['category']) then
+                 spell = res.items[abil_ID]
+             else
+                 spell = {none=tostring(msg_ID)} -- Debugging
+@@ -782,13 +860,13 @@
+         local fields = fieldsearch(res.action_messages[msg_ID][language])
+         
+         if fields.spell then
+-            spell = res.spells[abil_ID]
++            spell = rview(res.spells[abil_ID])
+             if spell then
+                 spell.name = color_it(spell[language],act.actor.type == 'mob' and color_arr.mobspellcol or color_arr.spellcol)
+                 spell.spell = color_it(spell[language],act.actor.type == 'mob' and color_arr.mobspellcol or color_arr.spellcol)
+             end
+         elseif fields.ability then
+-            spell = res.job_abilities[abil_ID]
++            spell = rview(res.job_abilities[abil_ID])
+             if spell then
+                 spell.name = color_it(spell[language],color_arr.abilcol)
+                 spell.ability = color_it(spell[language],color_arr.abilcol)
+@@ -798,45 +876,47 @@
+             end
+         elseif fields.weapon_skill then
+             if abil_ID > 256 then -- WZ_RECOVER_ALL is used by chests in Limbus
+-                spell = res.monster_abilities[abil_ID]
++                spell = rview(res.monster_abilities[abil_ID])
+                 if not spell then
+                     spell = {english = 'Special Attack'}
+-                elseif T{3123, 3124, 3125, 3126}:contains(abil_ID) then
+-                    spell[language] = string.gsub(spell.name, greek_replacement[abil_ID].ori, greek_replacement[abil_ID].rep)
++                elseif GREEK_MOB_IDS:contains(abil_ID) then
++                    -- AB patch: reads the pristine row name (the old code wrote back into the shared row, so a
++                    -- coloured name was re-coloured on every later use)
++                    spell[language] = (string.gsub(spell.name or spell[language], greek_replacement[abil_ID].ori, greek_replacement[abil_ID].rep))
+                 end
+             elseif abil_ID <= 256 then
+-                spell = res.weapon_skills[abil_ID]
++                spell = rview(res.weapon_skills[abil_ID])
+             end
+             if spell then
+                 spell.name = color_it(spell[language],act.actor.type == 'mob' and color_arr.mobwscol or color_arr.wscol)
+                 spell.weapon_skill = color_it(spell[language],act.actor.type == 'mob' and color_arr.mobwscol or color_arr.wscol)
+             end
+         elseif msg_ID == 303 then
+-            spell = res.job_abilities[74] -- Divine Seal
++            spell = rview(res.job_abilities[74]) -- Divine Seal
+             if spell then
+                 spell.name = color_it(spell[language],color_arr.abilcol)
+                 spell.ability = color_it(spell[language],color_arr.abilcol)
+             end
+         elseif msg_ID == 304 then
+-            spell = res.job_abilities[75] -- 'Elemental Seal'
++            spell = rview(res.job_abilities[75]) -- 'Elemental Seal'
+             if spell then
+                 spell.name = color_it(spell[language],color_arr.abilcol)
+                 spell.ability = color_it(spell[language],color_arr.abilcol)
+             end
+         elseif msg_ID == 305 then
+-            spell = res.job_abilities[76] -- 'Trick Attack'
++            spell = rview(res.job_abilities[76]) -- 'Trick Attack'
+             if spell then
+                 spell.name = color_it(spell[language],color_arr.abilcol)
+                 spell.ability = color_it(spell[language],color_arr.abilcol)
+             end
+         elseif msg_ID == 311 or msg_ID == 312 then
+-            spell = res.job_abilities[79] -- 'Cover'
++            spell = rview(res.job_abilities[79]) -- 'Cover'
+             if spell then
+                 spell.name = color_it(spell[language],color_arr.abilcol)
+                 spell.ability = color_it(spell[language],color_arr.abilcol)
+             end
+         elseif msg_ID == 240 or msg_ID == 241 then
+-            spell = res.job_abilities[43] -- 'Hide'
++            spell = rview(res.job_abilities[43]) -- 'Hide'
+             if spell then
+                 spell.name = color_it(spell[language],color_arr.abilcol)
+                 spell.ability = color_it(spell[language],color_arr.abilcol)
+@@ -844,14 +924,17 @@
+         end
+ 
+         if fields.item then
+-            if T{125,593,594,595,596,597,598,599}:contains(msg_ID) then
+-                local item_article = not simplify and add_item_article(effect_val) or ''
+-                spell.item = color_it(item_article..res.items[effect_val]['english_log'], color_arr.itemcol)
+-                spell.item_id = res.items[effect_val].id
++            if STEAL_ITEM_MSGS:contains(msg_ID) then
++                local itm = res.items[effect_val]
++                if itm and spell then -- AB patch: unknown item ids / missing ability no longer throw
++                    local item_article = not simplify and add_item_article(effect_val) or ''
++                    spell.item = color_it(item_article..itm['english_log'], color_arr.itemcol)
++                    spell.item_id = itm.id
++                end
+             else
+-                spell = res.items[abil_ID]
+-                local item_article = not simplify and add_item_article(spell.id) or ''
++                spell = rview(res.items[abil_ID])
+                 if spell then
++                    local item_article = not simplify and add_item_article(spell.id) or ''
+                     spell.name = color_it(item_article..spell['english_log'],color_arr.itemcol)
+                     spell.item = color_it(item_article..spell['english_log'],color_arr.itemcol)
+                     spell.item_id = abil_ID
+@@ -859,9 +942,11 @@
+             end
+         end
+         
+-        if fields.item2 then
++        if fields.item2 and spell then
+             local item_article = not simplify and add_item_article(effect_val) or ''
+-            local tempspell = (msg_ID == 377 or msg_ID == 674) and res.items_grammar[effect_val] and res.items_grammar[effect_val].plural or item_article..res.items[effect_val].english_log
++            local grammar = res.items_grammar[effect_val]
++            local itm = res.items[effect_val]
++            local tempspell = (msg_ID == 377 or msg_ID == 674) and grammar and grammar.plural or (itm and (item_article..itm.english_log)) or ''
+             spell.item2 = color_it(tempspell,color_arr.itemcol)
+             spell.item2_id = effect_val
+             if fields.number then
+@@ -928,52 +1013,13 @@
+ end
+ 
+ function get_prefix(category, effect, message, unknown, reaction_lookup)
+-    local prefix = S{1,3,4,6,11,13,14,15}:contains(category) and (bit.band(unknown,1)==1 and 'Cover! ' or '')
++    local prefix = PREFIX_CATS_A:contains(category) and (bit.band(unknown,1)==1 and 'Cover! ' or '')
+                     ..(bit.band(unknown,2)==2 and (message==85 or message==284) and not simplify and 'Resist! ' or '')
+                     ..(bit.band(unknown,4)==4 and 'Magic Burst! ' or '') --Used on Swipe/Lunge MB
+                     ..(bit.band(unknown,8)==8 and 'Immunobreak! ' or '') --Unused? Displayed directly on message
+-                    ..(showcritws and bit.band(effect,2)==2 and S{1,3,11}:contains(category) and message~=67 and 'Critical Hit! ' or '') --Unused? Crits have their own message
++                    ..(showcritws and bit.band(effect,2)==2 and PREFIX_CATS_C:contains(category) and message~=67 and 'Critical Hit! ' or '') --Unused? Crits have their own message
+                     ..(showblocks and reaction_lookup == 4 and 'Blocked! ' or '')
+                     ..(showguards and reaction_lookup == 2 and 'Guarded! ' or '')
+-                    ..(reaction_lookup == 3 and S{3,4,6,11,13,14,15}:contains(category) and 'Parried! ' or '') --Unused? They are send the same as missed
++                    ..(reaction_lookup == 3 and PREFIX_CATS_B:contains(category) and 'Parried! ' or '') --Unused? They are send the same as missed
+     return prefix
+ end
+-
+-function condense_actions(action_array)
+-    for i,v in pairs(action_array) do
+-        local comb_table = {}
+-        for n,m in pairs(v) do
+-            if comb_table[m.primary.name] then
+-                if m.secondary.name == 'number' then
+-                    comb_table[m.primary.name].secondary.name = tostring(tonumber(comb_table[m.primary.name].secondary.name)+tonumber(m.secondary.name))
+-                end
+-                comb_table[m.primary.name].count = comb_table[m.primary.name].count + 1
+-            else
+-                comb_table[m.primary.name] = m
+-                comb_table[m.primary.name].count = 1
+-            end
+-            m = nil -- Could cause next() error
+-        end
+-        for n,m in pairs(comb_table) do
+-            v[#v+1] = m
+-        end
+-    end
+-    return action_array
+-end
+-
+-function condense_targets(action_array)
+-    local comb_table = {}
+-    for i,v in pairs(action_array) do
+-        local was_created = false
+-        for n,m in pairs(comb_table) do
+-            if table.equal(v,m,3) then -- Compares 3 levels deep
+-                n[#n+1] = i[1]
+-                was_created = true
+-            end
+-        end
+-        if not was_created then
+-            comb_table[{i[1]}] = v
+-        end
+-    end
+-    return comb_table
+-end
+--- a/generic_helpers.lua
++++ b/generic_helpers.lua
+@@ -24,6 +24,20 @@
+ --(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ --SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
++-- AB patch: FS{...} is a light O(1) membership set with the :contains/:add/:remove API the
++-- rest of the code already uses. It replaces T{...} lists on hot paths (T:contains is a linear scan).
++local fs_methods = {
++    contains = function(s, k) return rawget(s, k) == true end,
++    add      = function(s, k) rawset(s, k, true) return s end,
++    remove   = function(s, k) rawset(s, k, nil) return s end,
++}
++local fs_mt = {__index = fs_methods}
++function FS(list)
++    local s = setmetatable({}, fs_mt)
++    for _, v in ipairs(list) do s[v] = true end
++    return s
++end
++
+ function nf(field,subfield)
+     if field ~= nil then
+         return field[subfield]
+@@ -82,12 +96,24 @@
+ 
+ 
+ 
++-- AB patch: memoized. The returned table is shared and must be treated as read-only;
++-- use fieldsearch_copy() when you need to modify it.
++local fieldsearch_cache = {}
+ function fieldsearch(message)
++    local cached = fieldsearch_cache[message]
++    if cached then return cached end
+     local fieldarr = {}
+     string.gsub(message,'{(.-)}', function(a) fieldarr[a] = true end)
++    fieldsearch_cache[message] = fieldarr
+     return fieldarr
+ end
+ 
++function fieldsearch_copy(message)
++    local c = {}
++    for k,v in pairs(fieldsearch(message)) do c[k] = v end
++    return c
++end
++
+ 
+ function check_filter(actor,target,category,msg)
+     -- This determines whether the message should be displayed or filtered
+@@ -97,6 +123,7 @@
+     if not filter[actor.filter] and debugging then windower.add_to_chat(8,'Battlemod - Filter Not Recognized: '..tostring(actor.filter)) end
+     
+     local filtertab = (filter[actor.filter] and filter[actor.filter][target.filter]) or filter[actor.filter]
++    if not filtertab then return true end -- AB patch: unknown filter name used to error on the next line
+ 
+     if filtertab['all']
+     or category == 1 and filtertab['melee']
+--- a/statics.lua
++++ b/statics.lua
+@@ -23,6 +23,7 @@
+ --ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ --(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ --SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++-- AB patch: T{...} lists converted to FS{...} (O(1) :contains) except the positional no_effect_map/receives_map
+ language = 'english'
+ skillchain_arr = {'Light:','Darkness:','Gravitation:','Fragmentation:','Distortion:','Fusion:','Compression:','Liquefaction:','Induration:','Reverberation:','Transfixion:','Scission:','Detonation:','Impaction:','Radiance:','Umbra:'}
+ ratings_arr = {'TW','IEP','EP','DC','EM','T','VT','IT'}
+@@ -30,73 +31,73 @@
+ default_filt = false
+ parse_quantity = false
+ targets_condensed = false
+-common_nouns = T{}
+-plural_entities = T{}
++common_nouns = FS{}
++plural_entities = FS{}
+ item_quantity = {id = 0, count = ''}
+ antideduplication_table = {}
+ rcol = string.char(0x1E,0x01)
+-non_block_messages = T{1,2,7,14,15,24,25,26,30,31,32,33,44,63,67,69,70,77,102,103,110,122,132,152,157,158,161,162,163,165,167,185,187,188,196,197,223,224,225,226,227,228,229,238,245,252,263,264,265,274,275,276,281,282,288,289,290,291,292,293,294,295,296,297,298,299,300,301,302,306,317,318,324,352,353,354,357,358,366,367,373,379,382,383,384,385,386,387,388,389,390,391,392,393,394,395,396,397,398,409,413,451,452,454,522,535,536,537,539,576,577,587,588,592,603,606,648,650,651,658,732,736,746,747,748,749,750,751,752,753,767,768,769,770,781}
+-passed_messages = T{4,5,6,16,17,18,20,34,35,36,38,40,47,48,49,53,62,64,72,78,87,88,89,90,94,97,112,116,154,170,171,172,173,174,175,176,177,178,191,192,198,204,206,215,217,218,219,234,241,246,249,251,307,308,313,315,328,336,350,523,530,531,558,561,563,575,584,601,609,562,610,611,612,613,614,615,616,617,618,619,620,625,626,627,628,629,630,631,632,633,634,635,636,643,660,661,662,679}
+-agg_messages = T{85,653,655,75,156,189,248,323,355,408,422,425,82,93,116,127,131,134,151,144,146,148,150,166,186,194,230,236,237,242,243,268,271,319,320,364,375,412,414,416,420,424,426,432,433,441,602,645,668,435,437,439}
+-color_redundant = T{26,33,41,71,72,89,94,109,114,164,173,181,184,186,70,84,104,127,128,129,130,131,132,133,134,135,136,137,138,139,140,64,86,91,106,111,175,178,183,81,101,16,65,87,92,107,112,174,176,182,82,102,67,68,69,170,189,15,208,18,25,32,40,163,185,23,24,27,34,35,42,43,162,165,187,188,30,31,14,205,144,145,146,147,148,149,150,151,152,153,190,13,9,253,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278,279,284,285,286,287,292,293,294,295,300,301,301,303,308,309,310,311,316,317,318,319,324,325,326,327,332,333,334,335,340,341,342,343,344,345,346,347,348,349,350,351,355,357,358,360,361,363,366,369,372,374,375,378,381,384,395,406,409,412,415,416,418,421,424,437,450,453,456,458,459,462,479,490,493,496,499,500,502,505,507,508,10,51,52,55,58,62,66,80,83,85,88,90,93,100,103,105,108,110,113,122,168,169,171,172,177,179,180,12,11,37,291} -- 37 and 291 might be unique colors, but they are not gsubbable.
+-block_messages = T{12}
+-block_modes = T{20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,40,41,42,43,56,57,59,60,61,63,104,109,114,162,163,164,165,181,185,186,187,188}
+-black_colors = T{}--352,354,356,388,390,400,402,430,432,442,444,472,474,484,486}
+-dmg_drain_msg = T{132,161,187,227,274,281,736,748,749,802,803}
+-grammar_numb_msg = T{14,31,133,231,369,370,382,385,386,387,388,389,390,391,392,393,394,395,396,397,398,400,401,403,404,405,411,417,535,536,557,570,571,589,607,651,757,769,770,778,792}
++non_block_messages = FS{1,2,7,14,15,24,25,26,30,31,32,33,44,63,67,69,70,77,102,103,110,122,132,152,157,158,161,162,163,165,167,185,187,188,196,197,223,224,225,226,227,228,229,238,245,252,263,264,265,274,275,276,281,282,288,289,290,291,292,293,294,295,296,297,298,299,300,301,302,306,317,318,324,352,353,354,357,358,366,367,373,379,382,383,384,385,386,387,388,389,390,391,392,393,394,395,396,397,398,409,413,451,452,454,522,535,536,537,539,576,577,587,588,592,603,606,648,650,651,658,732,736,746,747,748,749,750,751,752,753,767,768,769,770,781}
++passed_messages = FS{4,5,6,16,17,18,20,34,35,36,38,40,47,48,49,53,62,64,72,78,87,88,89,90,94,97,112,116,154,170,171,172,173,174,175,176,177,178,191,192,198,204,206,215,217,218,219,234,241,246,249,251,307,308,313,315,328,336,350,523,530,531,558,561,563,575,584,601,609,562,610,611,612,613,614,615,616,617,618,619,620,625,626,627,628,629,630,631,632,633,634,635,636,643,660,661,662,679}
++agg_messages = FS{85,653,655,75,156,189,248,323,355,408,422,425,82,93,116,127,131,134,151,144,146,148,150,166,186,194,230,236,237,242,243,268,271,319,320,364,375,412,414,416,420,424,426,432,433,441,602,645,668,435,437,439}
++color_redundant = FS{26,33,41,71,72,89,94,109,114,164,173,181,184,186,70,84,104,127,128,129,130,131,132,133,134,135,136,137,138,139,140,64,86,91,106,111,175,178,183,81,101,16,65,87,92,107,112,174,176,182,82,102,67,68,69,170,189,15,208,18,25,32,40,163,185,23,24,27,34,35,42,43,162,165,187,188,30,31,14,205,144,145,146,147,148,149,150,151,152,153,190,13,9,253,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278,279,284,285,286,287,292,293,294,295,300,301,301,303,308,309,310,311,316,317,318,319,324,325,326,327,332,333,334,335,340,341,342,343,344,345,346,347,348,349,350,351,355,357,358,360,361,363,366,369,372,374,375,378,381,384,395,406,409,412,415,416,418,421,424,437,450,453,456,458,459,462,479,490,493,496,499,500,502,505,507,508,10,51,52,55,58,62,66,80,83,85,88,90,93,100,103,105,108,110,113,122,168,169,171,172,177,179,180,12,11,37,291} -- 37 and 291 might be unique colors, but they are not gsubbable.
++block_messages = FS{12}
++block_modes = FS{20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,40,41,42,43,56,57,59,60,61,63,104,109,114,162,163,164,165,181,185,186,187,188}
++black_colors = FS{}--352,354,356,388,390,400,402,430,432,442,444,472,474,484,486}
++dmg_drain_msg = FS{132,161,187,227,274,281,736,748,749,802,803}
++grammar_numb_msg = FS{14,31,133,231,369,370,382,385,386,387,388,389,390,391,392,393,394,395,396,397,398,400,401,403,404,405,411,417,535,536,557,570,571,589,607,651,757,769,770,778,792}
+ 
+ replacements_map = {
+     actor = {
+-        hits = T{1,373},
+-        casts = T{2,7,42,82,83,85,86,93,113,114,227,228,230,236,237,252,268,271,274,275,309,329,330,331,332,333,334,335,341,342,430,431,432,433,454,533,534,570,572,642,647,653,655},
+-        starts = T{3,327,716},
+-        gains = T{8,54,105,166,253,371,372,718,735},
+-        apos = T{14,16,33,69,70,75,248,310,312,352,353,354,355,382,493,535,574,575,576,577,592,606,798,799},
+-        misses = T{15,63},
+-        learns = T{23,45,442},
+-        uses = T{28,77,100,101,102,103,108,109,110,115,116,117,118,119,120,121,122,123,125,126,127,129,131,133,134,135,136,137,138,139,140,141,142,143,144,146,148,150,153,156,157,158,159,185,186,187,188,189,194,197,221,224,225,226,231,238,242,243,245,303,304,305,306,317,318,319,320,321,322,323,324,360,362,364,369,370,375,376,377,378,379,399,400,401,402,405,406,407,408,409,412,413,414,416,417,418,420,422,424,425,426,435,
++        hits = FS{1,373},
++        casts = FS{2,7,42,82,83,85,86,93,113,114,227,228,230,236,237,252,268,271,274,275,309,329,330,331,332,333,334,335,341,342,430,431,432,433,454,533,534,570,572,642,647,653,655},
++        starts = FS{3,327,716},
++        gains = FS{8,54,105,166,253,371,372,718,735},
++        apos = FS{14,16,33,69,70,75,248,310,312,352,353,354,355,382,493,535,574,575,576,577,592,606,798,799},
++        misses = FS{15,63},
++        learns = FS{23,45,442},
++        uses = FS{28,77,100,101,102,103,108,109,110,115,116,117,118,119,120,121,122,123,125,126,127,129,131,133,134,135,136,137,138,139,140,141,142,143,144,146,148,150,153,156,157,158,159,185,186,187,188,189,194,197,221,224,225,226,231,238,242,243,245,303,304,305,306,317,318,319,320,321,322,323,324,360,362,364,369,370,375,376,377,378,379,399,400,401,402,405,406,407,408,409,412,413,414,416,417,418,420,422,424,425,426,435,
+         437,439,441,451,452,453,519,520,521,522,526,527,528,529,532,539,560,585,591,593,594,595,596,597,598,599,602,607,608,644,645,646,657,658,663,664,667,668,670,671,672,674,730,734,736,737,738,743,746,747,748,750,752,754,755,758,762,763,764,765,766,778,779,780,792,802,803,804,805,1023},
+-        is = T{29,49,84,106,191},
+-        does = T{34,91,192},
+-        readies = T{43,326,675},
+-        earns = T{50,368,719},
+-        steals = T{125,133,453,593,594,595,596,597,598,599},
+-        recovers = T{152,167},
+-        butmissestarget = T{188,245,324,658},
+-        eats = T{600,604},
+-        leads = T{648,650,651},
+-        has = T{515,661,665,688},
+-        obtains = T{582,673},
++        is = FS{29,49,84,106,191},
++        does = FS{34,91,192},
++        readies = FS{43,326,675},
++        earns = FS{50,368,719},
++        steals = FS{125,133,453,593,594,595,596,597,598,599},
++        recovers = FS{152,167},
++        butmissestarget = FS{188,245,324,658},
++        eats = FS{600,604},
++        leads = FS{648,650,651},
++        has = FS{515,661,665,688},
++        obtains = FS{582,673},
+     },
+     target = {
+-        takes = T{2,67,77,110,157,185,196,197,229,252,264,265,288,289,290,291,292,293,294,295,296,297,298,299,300,301,302,317,353,379,413,522,648,650,732,747,767,768,800},
+-        is = T{4,13,64,78,82,86,107,127,128,130,131,134,136,141,148,149,150,151,154,198,203,204,232,236,242,246,270,271,272,277,279,286,287,313,328,350,519,520,521,529,531,586,591,593,594,595,596,597,598,599,645,754,776},
+-        recovers = T{7,24,25,26,74,102,103,224,238,263,276,306,318,367,373,382,384,385,386,387,388,389,390,391,392,393,394,395,396,397,398,651,769,770},
+-        apos = T{31,38,44,53,73,83,106,112,116,120,121,123,132,159,168,206,221,231,249,285,308,314,321,322,329,330,331,332,333,334,335,341,342,343,344,351,360,361,362,363,364,365,369,374,378,383,399,400,401,402,403,405,407,409,417,418,430,431,435,436,437,438,439,440,459,530,533,534,537,570,571,572,585,606,607,641,642,644,647,676,730,743,756,757,762,792,805,806,1023},
+-        falls = T{20,113,406,605,646},
+-        uses = T{79,80},
+-        resists = T{85,197,284,653,654},
+-        vanishes = T{93,273},
+-        receives = T{142,144,145,146,147,237,243,267,268,269,278,320,375,412,414,415,416,420,421,424,432,433,441,532,557,602,668,672,739,755,804},
+-        seems = T{170,171,172,173,174,175,176,177,178},
+-        gains = T{186,194,205,230,266,280,319},
+-        regains = T{357,358,439,440,451,452,539,587,588},
+-        obtains = T{376,377,565,566,765,766},
+-        loses = T{426,427,652},
+-        was = T{97,564},
+-        has = T{589,684,763},
+-        compresists = T{655,656},
++        takes = FS{2,67,77,110,157,185,196,197,229,252,264,265,288,289,290,291,292,293,294,295,296,297,298,299,300,301,302,317,353,379,413,522,648,650,732,747,767,768,800},
++        is = FS{4,13,64,78,82,86,107,127,128,130,131,134,136,141,148,149,150,151,154,198,203,204,232,236,242,246,270,271,272,277,279,286,287,313,328,350,519,520,521,529,531,586,591,593,594,595,596,597,598,599,645,754,776},
++        recovers = FS{7,24,25,26,74,102,103,224,238,263,276,306,318,367,373,382,384,385,386,387,388,389,390,391,392,393,394,395,396,397,398,651,769,770},
++        apos = FS{31,38,44,53,73,83,106,112,116,120,121,123,132,159,168,206,221,231,249,285,308,314,321,322,329,330,331,332,333,334,335,341,342,343,344,351,360,361,362,363,364,365,369,374,378,383,399,400,401,402,403,405,407,409,417,418,430,431,435,436,437,438,439,440,459,530,533,534,537,570,571,572,585,606,607,641,642,644,647,676,730,743,756,757,762,792,805,806,1023},
++        falls = FS{20,113,406,605,646},
++        uses = FS{79,80},
++        resists = FS{85,197,284,653,654},
++        vanishes = FS{93,273},
++        receives = FS{142,144,145,146,147,237,243,267,268,269,278,320,375,412,414,415,416,420,421,424,432,433,441,532,557,602,668,672,739,755,804},
++        seems = FS{170,171,172,173,174,175,176,177,178},
++        gains = FS{186,194,205,230,266,280,319},
++        regains = FS{357,358,439,440,451,452,539,587,588},
++        obtains = FS{376,377,565,566,765,766},
++        loses = FS{426,427,652},
++        was = FS{97,564},
++        has = FS{589,684,763},
++        compresists = FS{655,656},
+     },
+     number = {
+-        points = T{1,2,8,10,33,38,44,54,67,77,105,110,157,163,185,196,197,223,229,252,253,264,265,288,289,290,291,292,293,294,295,296,297,298,299,300,301,302,310,317,352,353,371,372,373,379,382,385,386,387,388,389,390,391,392,393,394,395,396,397,398,413,522,536,576,577,648,650,651,718,721,722,723,724,725,726,727,728,729,732,735,747,767,768,769,770,800},
+-        absorbs = T{14,31,535},
+-        disappears = T{14,31,231,400,401,405,535,570,571,607,757,792,},
+-        attributes = T{369,403,417},
+-        status = T{370,404},
++        points = FS{1,2,8,10,33,38,44,54,67,77,105,110,157,163,185,196,197,223,229,252,253,264,265,288,289,290,291,292,293,294,295,296,297,298,299,300,301,302,310,317,352,353,371,372,373,379,382,385,386,387,388,389,390,391,392,393,394,395,396,397,398,413,522,536,576,577,648,650,651,718,721,722,723,724,725,726,727,728,729,732,735,747,767,768,769,770,800},
++        absorbs = FS{14,31,535},
++        disappears = FS{14,31,231,400,401,405,535,570,571,607,757,792,},
++        attributes = FS{369,403,417},
++        status = FS{370,404},
+         
+     },
+     the = {
+-        point = T{33,308,536,800},
++        point = FS{33,308,536,800},
+     }
+ }
+ 
+@@ -159,8 +160,8 @@
+ 
+ no_effect_map = T{248,355,189,75,408,156,0,0,0,0,189,0,189,156,156}
+ receives_map = T{0,0,186,82,375,116,0,0,0,0,186,0,127,116,116}
+-stat_ignore = T{66,69,70,71,444,445,446}
+-enfeebling = T{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,155,156,157,158,159,167,168,174,175,177,186,189,192,193,194,223,259,260,261,262,263,264,298,378,379,380,386,387,388,389,390,391,392,393,394,395,396,397,398,399,400,404,448,449,450,451,452,473,540,557,558,559,560,561,562,563,564,565,566,567,572,576,597,630,631}
++stat_ignore = FS{66,69,70,71,444,445,446}
++enfeebling = FS{1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,155,156,157,158,159,167,168,174,175,177,186,189,192,193,194,223,259,260,261,262,263,264,298,378,379,380,386,387,388,389,390,391,392,393,394,395,396,397,398,399,400,404,448,449,450,451,452,473,540,557,558,559,560,561,562,563,564,565,566,567,572,576,597,630,631}
+ 
+ reaction_offsets = {
+     [1] = 8,
+@@ -173,8 +174,8 @@
+     [15] = 24,
+ }
+ 
+-female_races = T{2,4,6,7}
+-male_races = T{1,3,5,8}
++female_races = FS{2,4,6,7}
++male_races = FS{1,3,5,8}
+ 
+ color_arr = {}
+ default_color_table = {mob=69,other=8,
+@@ -215,72 +216,71 @@
+ 
+ message_map = {}
+ for n=1,700,1 do
+-    message_map[n] = T{}
++    message_map[n] = FS{}
+ end
+ 
+-message_map[85] = T{284} -- resist
+-message_map[653] = T{654} -- immunobreak
+-message_map[655] = T{656} -- complete resist
+-message_map[93] = T{273} -- vanishes
++message_map[85] = FS{284} -- resist
++message_map[653] = FS{654} -- immunobreak
++message_map[655] = FS{656} -- complete resist
++message_map[93] = FS{273} -- vanishes
+ --    message_map[75] =  -- no effect spell
+-message_map[156] = T{156,323,422,425} -- no effect ability
+-message_map[75] = T{283} -- No Effect: Spell, Target
++message_map[156] = FS{156,323,422,425} -- no effect ability
++message_map[75] = FS{283} -- No Effect: Spell, Target
+ --    message_map[189] = -- no effect ws
+ --    message_map[408] = -- no effect item
+-message_map[248] = T{355} -- no ability of any kind
+-message_map['No effect'] = T{283,423,659} -- generic "no effect" messages for sorting by category
+-message_map[432] = T{433} -- Receives: Spell, Target
+-message_map[82] = T{230,236,237,267,268,270,271} -- Receives: Spell, Target, Status
+-message_map[230] = T{266} -- Receives: Spell, Target, Status
+-message_map[319] = T{266} -- Receives: Spell, Target, Status (Generic for avatar buff BPs)
+-message_map[134] = T{287} -- Receives: Spell, Target, Status
+-message_map[116] = T{131,134,144,146,148,150,364,414,416,441,602,668,285,145,147,149,151,286,287,365,415,421} -- Receives: Ability, Target
+-message_map[127]=T{319,320,645} -- Receives: Ability, Target, Status
+-message_map[420]=T{424} -- Receives: Ability, Target, Status, Number
+-message_map[375] = T{412}-- Receives: Item, Target, Status
++message_map[248] = FS{355} -- no ability of any kind
++message_map['No effect'] = FS{283,423,659} -- generic "no effect" messages for sorting by category
++message_map[432] = FS{433} -- Receives: Spell, Target
++message_map[82] = FS{230,236,237,267,268,270,271} -- Receives: Spell, Target, Status
++message_map[230] = FS{266} -- Receives: Spell, Target, Status
++message_map[319] = FS{266} -- Receives: Spell, Target, Status (Generic for avatar buff BPs)
++message_map[134] = FS{287} -- Receives: Spell, Target, Status
++message_map[116] = FS{131,134,144,146,148,150,364,414,416,441,602,668,285,145,147,149,151,286,287,365,415,421} -- Receives: Ability, Target
++message_map[127]=FS{319,320,645} -- Receives: Ability, Target, Status
++message_map[420]=FS{424,421} -- Receives: Ability, Target, Status, Number (AB patch: merged with the later duplicate assignment)
++message_map[375] = FS{412}-- Receives: Item, Target, Status
+ --    message_map[166] =  -- receives additional effect
+-message_map[186] = T{194,242,243}-- Receives: Weapon skill, Target, Status
+-message_map.Receives = T{203,205,270,272,277,279,280,266,267,269,278}
+-message_map[426] = T{427} -- Loses
+-message_map[320] = T{267}
+-message_map[414] = T{415} -- Dream Shroud
+-message_map[7] = T{263}
+-message_map[148] = T{149}
+-message_map[441] = T{421}
+-message_map[131] = T{286}
+-message_map[150] = T{151}
+-message_map[420] = T{421}
+-message_map[424] = T{421}
+-message_map[437] = T{438}
+-message_map[126] = T{676}
+-message_map[268] = T{269}
+-message_map[271] = T{272}
+-message_map[252] = T{265}
+-message_map[360] = T{361}
+-message_map[362] = T{363}
+-message_map[318] = T{263} -- Whispering Wind
+-message_map[323] = T{283} -- No effect Soothing Ruby
+-message_map[364] = T{365} -- Ecliptic Growl
+-message_map[146] = T{147} -- Ecliptic Howl
+-message_map[236] = T{270}
+-message_map[194] = T{280}
+-message_map[185] = T{264}
+-message_map[243] = T{278}
+-message_map[2] = T{264}
+-message_map[668] = T{669} -- Valiance
+-message_map[762] = T{365} -- Mix: Samson's Strength
+-message_map[242] = T{277}
+-message_map[238] = T{367} -- Phototrophic Blessing
+-message_map[188] = T{282} -- Misses
+-message_map[342] = T{344} -- Dispelga
+-message_map[369] = T{403} -- Ultimate Terror
++message_map[186] = FS{194,242,243}-- Receives: Weapon skill, Target, Status
++message_map.Receives = FS{203,205,270,272,277,279,280,266,267,269,278}
++message_map[426] = FS{427} -- Loses
++message_map[320] = FS{267}
++message_map[414] = FS{415} -- Dream Shroud
++message_map[7] = FS{263}
++message_map[148] = FS{149}
++message_map[441] = FS{421}
++message_map[131] = FS{286}
++message_map[150] = FS{151}
++message_map[424] = FS{421}
++message_map[437] = FS{438}
++message_map[126] = FS{676}
++message_map[268] = FS{269}
++message_map[271] = FS{272}
++message_map[252] = FS{265}
++message_map[360] = FS{361}
++message_map[362] = FS{363}
++message_map[318] = FS{263} -- Whispering Wind
++message_map[323] = FS{283} -- No effect Soothing Ruby
++message_map[364] = FS{365} -- Ecliptic Growl
++message_map[146] = FS{147} -- Ecliptic Howl
++message_map[236] = FS{270}
++message_map[194] = FS{280}
++message_map[185] = FS{264}
++message_map[243] = FS{278}
++message_map[2] = FS{264}
++message_map[668] = FS{669} -- Valiance
++message_map[762] = FS{365} -- Mix: Samson's Strength
++message_map[242] = FS{277}
++message_map[238] = FS{367} -- Phototrophic Blessing
++message_map[188] = FS{282} -- Misses
++message_map[342] = FS{344} -- Dispelga
++message_map[369] = FS{403} -- Ultimate Terror
+ 
+ spike_effect_valid = {true,false,false,false,false,false,false,false,false,false,false,false,false,false,false}
+ add_effect_valid = {true,true,true,true,false,false,false,false,false,false,true,false,true,false,false}
+ 
+ -- These are the debuffs that are expressed in their log form by battlemod (The status variable when using english log is code 14 while the other one is code 13 so it should be handled by messages)
+---log_form_debuffs = T{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,28,29,30,31,134,135,155,156,157,168,176,177,259,260,261,262,263,264,309,474}
+-log_form_messages = T{64,73,82,127,128,130,141,203,204,236,242,270,271,272,277,279,350,374,531,645,754}
++--log_form_debuffs = FS{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,28,29,30,31,134,135,155,156,157,168,176,177,259,260,261,262,263,264,309,474}
++log_form_messages = FS{64,73,82,127,128,130,141,203,204,236,242,270,271,272,277,279,350,374,531,645,754}
+ 
+ 
+ default_filters = [[
+@@ -672,7 +672,7 @@
+ ]]
+ 
+ default_colors = [[
+-<? xml version="1.0" ?>
++<?xml version="1.0" ?>
+ <settings>
+ <!-- Colors are customizable based on party / alliance position. Use the colortest command to view the available colors.
+      If you wish for a color to be unchanged from its normal color, set it to 0. -->
+--- a/filters-DNC.xml
++++ b/filters-DNC.xml
+@@ -1,22 +1,26 @@
+ <?xml version="1.0" ?>
+-<!-- Filters are customizable based on the action user. So if you filter other pets, you're going
++<settings>
++<!-- DNC filters (upgraded to the current schema: adds my_fellow + enemies; your old "monsters" values are copied to both monsters and enemies, my_fellow keeps stock defaults).
++     Filters are customizable based on the action user. So if you filter other pets, you're going
+      to eliminate all messages initiated by everyone's pet but your own.
+      True means "filter this"
+      False means "don't filter this"
+-	 
+-	 Generally, the outer tag is the actor and the inner tag is the action.
+-	 If the monster is the actor, then the inner tag is the target and the tag beyond that is the action.-->
+-<settings>
++     
++     Generally, the outer tag is the actor and the inner tag is the action.
++     If the monster is the actor, then the inner tag is the target and the tag beyond that is the action.-->
+     <global>
+         <me> <!-- You're doing something -->
+-            <melee>false</melee>
+-            <ranged>false</ranged>
+-            <damage>false</damage>
+-            <healing>false</healing>
+-            <misses>false</misses>
+-            <readies>false</readies>
+-            <casting>false</casting>
+-            <all>false</all>
++            <melee>false</melee>  <!-- Prevents your melee ("white") damage from appearing -->
++            <ranged>false</ranged> <!-- Prevents your ranged damage from appearing -->
++            <damage>false</damage> <!-- Prevents your damage from appearing -->
++            <healing>false</healing> <!-- Prevents your healing from appearing -->
++            <misses>false</misses> <!-- Prevents your misses from appearing -->
++            <items>false</items> <!-- Prevents your "Jim used an item. Jim gains the effect of Reraise." messages from appearing -->
++            <uses>false</uses> <!-- Prevents your "Jim uses an item." messages from appearing -->
++            <readies>false</readies> <!-- Prevents your "Jim readies ____" messages from appearing -->
++            <casting>false</casting> <!-- Prevents your "Jim begins casting ____" messages from appearing -->
++            <all>false</all> <!-- Prevents all of your messages from appearing -->
++            <target>true</target> <!-- true = SHOW all actions where I am the target. -->
+         </me>
+         <party> <!-- A party member is doing something -->
+             <melee>false</melee>
+@@ -29,6 +33,7 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>false</all>
++            <target>false</target>
+         </party>
+         <alliance> <!-- An alliance member is doing something -->
+             <melee>true</melee>
+@@ -41,6 +46,7 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>false</all>
++            <target>false</target>
+         </alliance>
+         <others> <!-- Some guy nearby is doing something -->
+             <melee>false</melee>
+@@ -53,6 +59,7 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>true</all>
++            <target>true</target>
+         </others>
+         <my_pet> <!-- Your pet is doing something -->
+             <melee>false</melee>
+@@ -63,7 +70,19 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>false</all>
++            <target>false</target>
+         </my_pet>
++        <my_fellow> <!-- Your adventuring fellow is doing something -->
++            <melee>false</melee>
++            <ranged>false</ranged>
++            <damage>false</damage>
++            <healing>false</healing>
++            <misses>false</misses>
++            <readies>false</readies>
++            <casting>false</casting>
++            <all>false</all>
++            <target>false</target>
++        </my_fellow>
+         <other_pets> <!-- Someone else's pet is doing something -->
+             <melee>true</melee>
+             <ranged>true</ranged>
+@@ -73,81 +92,229 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>true</all>
++            <target>true</target>
+         </other_pets>
+-		
+-		
+-        <monsters> <!-- Monster is doing something with one of the below targets -->
+-			<me> <!-- He's targeting you! -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</me>
+-			<party> <!-- He's targeting a party member -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</party>
+-			<alliance> <!-- He's targeting an alliance member -->
+-				<melee>true</melee>
+-				<ranged>true</ranged>
+-				<damage>true</damage>
+-				<healing>true</healing>
+-				<misses>true</misses>
+-				<readies>true</readies>
+-				<casting>true</casting>
+-				<all>false</all>
+-			</alliance>
+-			<others> <!-- He's targeting some guy nearby -->
+-				<melee>true</melee>
+-				<ranged>true</ranged>
+-				<damage>true</damage>
+-				<healing>true</healing>
+-				<misses>true</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</others>
+-			<my_pet> <!-- He's targeting your pet -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</my_pet>
+-			<other_pets> <!-- He's targeting someone else's pet -->
+-				<melee>true</melee>
+-				<ranged>true</ranged>
+-				<damage>true</damage>
+-				<healing>true</healing>
+-				<misses>true</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</other_pets>
+-			
+-			<monsters> <!-- He's targeting himself or another monster -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</monsters>
++
++        <enemies> <!-- Monster that your party has claimed doing something with one of the below targets -->
++            <me> <!-- He's targeting you! -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </me>
++            <party> <!-- He's targeting a party member -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </party>
++            <alliance> <!-- He's targeting an alliance member -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>true</readies>
++                <casting>true</casting>
++                <all>false</all>
++            </alliance>
++            <others> <!-- He's targeting some guy nearby -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </others>
++            <my_pet> <!-- He's targeting your pet -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_pet>
++            <my_fellow> <!-- He's targeting your adventuring fellow -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_fellow>
++            <other_pets> <!-- He's targeting someone else's pet -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </other_pets>
++            <enemies> <!-- He's targeting himself or another monster your party has claimed -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </enemies>
++            <monsters> <!-- He's targeting another monster -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </monsters>
++        </enemies>
++
++        <monsters> <!-- NPC not claimed to your party is doing something with one of the below targets -->
++            <me> <!-- He's targeting you! -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </me>
++            <party> <!-- He's targeting a party member -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </party>
++            <alliance> <!-- He's targeting an alliance member -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>true</readies>
++                <casting>true</casting>
++                <all>false</all>
++            </alliance>
++            <others> <!-- He's targeting some guy nearby -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </others>
++            <my_pet> <!-- He's targeting your pet -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_pet>
++            <my_fellow> <!-- He's targeting your adventuring fellow -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_fellow>
++            <other_pets> <!-- He's targeting someone else's pet -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </other_pets>
++            <enemies> <!-- He's targeting a monster your party has claimed -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </enemies>
++            <monsters> <!-- He's targeting himself or another monster -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </monsters>
+         </monsters>
+     </global>
+ </settings>
+--- a/filters-WAR.xml
++++ b/filters-WAR.xml
+@@ -1,24 +1,26 @@
+ <?xml version="1.0" ?>
+-<!-- Filters are customizable based on the action user. So if you filter other pets, you're going
++<settings>
++<!-- WAR filters (upgraded to the current schema: adds my_fellow + enemies; your old "monsters" values are copied to both monsters and enemies, my_fellow keeps stock defaults).
++     Filters are customizable based on the action user. So if you filter other pets, you're going
+      to eliminate all messages initiated by everyone's pet but your own.
+      True means "filter this"
+      False means "don't filter this"
+-	 
+-	 Generally, the outer tag is the actor and the inner tag is the action.
+-	 If the monster is the actor, then the inner tag is the target and the tag beyond that is the action.-->
+-<settings>
++     
++     Generally, the outer tag is the actor and the inner tag is the action.
++     If the monster is the actor, then the inner tag is the target and the tag beyond that is the action.-->
+     <global>
+         <me> <!-- You're doing something -->
+-            <melee>false</melee>
+-            <ranged>false</ranged>
+-            <damage>false</damage>
+-            <healing>false</healing>
+-            <misses>false</misses>
+-            <items>false</items>
+-            <uses>false</uses>
+-            <readies>false</readies>
+-            <casting>false</casting>
+-            <all>false</all>
++            <melee>false</melee>  <!-- Prevents your melee ("white") damage from appearing -->
++            <ranged>false</ranged> <!-- Prevents your ranged damage from appearing -->
++            <damage>false</damage> <!-- Prevents your damage from appearing -->
++            <healing>false</healing> <!-- Prevents your healing from appearing -->
++            <misses>false</misses> <!-- Prevents your misses from appearing -->
++            <items>false</items> <!-- Prevents your "Jim used an item. Jim gains the effect of Reraise." messages from appearing -->
++            <uses>false</uses> <!-- Prevents your "Jim uses an item." messages from appearing -->
++            <readies>false</readies> <!-- Prevents your "Jim readies ____" messages from appearing -->
++            <casting>false</casting> <!-- Prevents your "Jim begins casting ____" messages from appearing -->
++            <all>false</all> <!-- Prevents all of your messages from appearing -->
++            <target>true</target> <!-- true = SHOW all actions where I am the target. -->
+         </me>
+         <party> <!-- A party member is doing something -->
+             <melee>true</melee>
+@@ -31,6 +33,7 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>false</all>
++            <target>false</target>
+         </party>
+         <alliance> <!-- An alliance member is doing something -->
+             <melee>true</melee>
+@@ -43,6 +46,7 @@
+             <readies>true</readies>
+             <casting>true</casting>
+             <all>false</all>
++            <target>false</target>
+         </alliance>
+         <others> <!-- Some guy nearby is doing something -->
+             <melee>true</melee>
+@@ -55,6 +59,7 @@
+             <readies>true</readies>
+             <casting>true</casting>
+             <all>true</all>
++            <target>true</target>
+         </others>
+         <my_pet> <!-- Your pet is doing something -->
+             <melee>false</melee>
+@@ -65,7 +70,19 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>true</all>
++            <target>false</target>
+         </my_pet>
++        <my_fellow> <!-- Your adventuring fellow is doing something -->
++            <melee>false</melee>
++            <ranged>false</ranged>
++            <damage>false</damage>
++            <healing>false</healing>
++            <misses>false</misses>
++            <readies>false</readies>
++            <casting>false</casting>
++            <all>false</all>
++            <target>false</target>
++        </my_fellow>
+         <other_pets> <!-- Someone else's pet is doing something -->
+             <melee>true</melee>
+             <ranged>true</ranged>
+@@ -75,81 +92,229 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>true</all>
++            <target>true</target>
+         </other_pets>
+-		
+-		
+-        <monsters> <!-- Monster is doing something with one of the below targets -->
+-			<me> <!-- He's targeting you! -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</me>
+-			<party> <!-- He's targeting a party member -->
+-				<melee>true</melee>
+-				<ranged>true</ranged>
+-				<damage>true</damage>
+-				<healing>true</healing>
+-				<misses>true</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</party>
+-			<alliance> <!-- He's targeting an alliance member -->
+-				<melee>true</melee>
+-				<ranged>true</ranged>
+-				<damage>true</damage>
+-				<healing>true</healing>
+-				<misses>true</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</alliance>
+-			<others> <!-- He's targeting some guy nearby -->
+-				<melee>true</melee>
+-				<ranged>true</ranged>
+-				<damage>true</damage>
+-				<healing>true</healing>
+-				<misses>true</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</others>
+-			<my_pet> <!-- He's targeting your pet -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>true</all>
+-			</my_pet>
+-			<other_pets> <!-- He's targeting someone else's pet -->
+-				<melee>true</melee>
+-				<ranged>true</ranged>
+-				<damage>true</damage>
+-				<healing>true</healing>
+-				<misses>true</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</other_pets>
+-			
+-			<monsters> <!-- He's targeting himself or another monster -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</monsters>
++
++        <enemies> <!-- Monster that your party has claimed doing something with one of the below targets -->
++            <me> <!-- He's targeting you! -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </me>
++            <party> <!-- He's targeting a party member -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </party>
++            <alliance> <!-- He's targeting an alliance member -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </alliance>
++            <others> <!-- He's targeting some guy nearby -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </others>
++            <my_pet> <!-- He's targeting your pet -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>true</all>
++            </my_pet>
++            <my_fellow> <!-- He's targeting your adventuring fellow -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_fellow>
++            <other_pets> <!-- He's targeting someone else's pet -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </other_pets>
++            <enemies> <!-- He's targeting himself or another monster your party has claimed -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </enemies>
++            <monsters> <!-- He's targeting another monster -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </monsters>
++        </enemies>
++
++        <monsters> <!-- NPC not claimed to your party is doing something with one of the below targets -->
++            <me> <!-- He's targeting you! -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </me>
++            <party> <!-- He's targeting a party member -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </party>
++            <alliance> <!-- He's targeting an alliance member -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </alliance>
++            <others> <!-- He's targeting some guy nearby -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </others>
++            <my_pet> <!-- He's targeting your pet -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>true</all>
++            </my_pet>
++            <my_fellow> <!-- He's targeting your adventuring fellow -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_fellow>
++            <other_pets> <!-- He's targeting someone else's pet -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </other_pets>
++            <enemies> <!-- He's targeting a monster your party has claimed -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </enemies>
++            <monsters> <!-- He's targeting himself or another monster -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </monsters>
+         </monsters>
+     </global>
+ </settings>
+--- a/filters-WHM.xml
++++ b/filters-WHM.xml
+@@ -1,24 +1,26 @@
+ <?xml version="1.0" ?>
+-<!-- Filters are customizable based on the action user. So if you filter other pets, you're going
++<settings>
++<!-- WHM filters (upgraded to the current schema: adds my_fellow + enemies; your old "monsters" values are copied to both monsters and enemies, my_fellow keeps stock defaults).
++     Filters are customizable based on the action user. So if you filter other pets, you're going
+      to eliminate all messages initiated by everyone's pet but your own.
+      True means "filter this"
+      False means "don't filter this"
+-	 
+-	 Generally, the outer tag is the actor and the inner tag is the action.
+-	 If the monster is the actor, then the inner tag is the target and the tag beyond that is the action.-->
+-<settings>
++     
++     Generally, the outer tag is the actor and the inner tag is the action.
++     If the monster is the actor, then the inner tag is the target and the tag beyond that is the action.-->
+     <global>
+         <me> <!-- You're doing something -->
+-            <melee>false</melee>
+-            <ranged>false</ranged>
+-            <damage>false</damage>
+-            <healing>false</healing>
+-            <misses>false</misses>
+-            <items>false</items>
+-            <uses>false</uses>
+-            <readies>false</readies>
+-            <casting>false</casting>
+-            <all>false</all>
++            <melee>false</melee>  <!-- Prevents your melee ("white") damage from appearing -->
++            <ranged>false</ranged> <!-- Prevents your ranged damage from appearing -->
++            <damage>false</damage> <!-- Prevents your damage from appearing -->
++            <healing>false</healing> <!-- Prevents your healing from appearing -->
++            <misses>false</misses> <!-- Prevents your misses from appearing -->
++            <items>false</items> <!-- Prevents your "Jim used an item. Jim gains the effect of Reraise." messages from appearing -->
++            <uses>false</uses> <!-- Prevents your "Jim uses an item." messages from appearing -->
++            <readies>false</readies> <!-- Prevents your "Jim readies ____" messages from appearing -->
++            <casting>false</casting> <!-- Prevents your "Jim begins casting ____" messages from appearing -->
++            <all>false</all> <!-- Prevents all of your messages from appearing -->
++            <target>true</target> <!-- true = SHOW all actions where I am the target. -->
+         </me>
+         <party> <!-- A party member is doing something -->
+             <melee>true</melee>
+@@ -31,6 +33,7 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>false</all>
++            <target>false</target>
+         </party>
+         <alliance> <!-- An alliance member is doing something -->
+             <melee>true</melee>
+@@ -43,6 +46,7 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>false</all>
++            <target>false</target>
+         </alliance>
+         <others> <!-- Some guy nearby is doing something -->
+             <melee>true</melee>
+@@ -55,6 +59,7 @@
+             <readies>true</readies>
+             <casting>true</casting>
+             <all>true</all>
++            <target>true</target>
+         </others>
+         <my_pet> <!-- Your pet is doing something -->
+             <melee>false</melee>
+@@ -65,7 +70,19 @@
+             <readies>false</readies>
+             <casting>false</casting>
+             <all>false</all>
++            <target>false</target>
+         </my_pet>
++        <my_fellow> <!-- Your adventuring fellow is doing something -->
++            <melee>false</melee>
++            <ranged>false</ranged>
++            <damage>false</damage>
++            <healing>false</healing>
++            <misses>false</misses>
++            <readies>false</readies>
++            <casting>false</casting>
++            <all>false</all>
++            <target>false</target>
++        </my_fellow>
+         <other_pets> <!-- Someone else's pet is doing something -->
+             <melee>true</melee>
+             <ranged>true</ranged>
+@@ -75,81 +92,229 @@
+             <readies>true</readies>
+             <casting>true</casting>
+             <all>true</all>
++            <target>true</target>
+         </other_pets>
+-		
+-		
+-        <monsters> <!-- Monster is doing something with one of the below targets -->
+-			<me> <!-- He's targeting you! -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</me>
+-			<party> <!-- He's targeting a party member -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</party>
+-			<alliance> <!-- He's targeting an alliance member -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</alliance>
+-			<others> <!-- He's targeting some guy nearby -->
+-				<melee>true</melee>
+-				<ranged>true</ranged>
+-				<damage>true</damage>
+-				<healing>true</healing>
+-				<misses>true</misses>
+-				<readies>true</readies>
+-				<casting>true</casting>
+-				<all>true</all>
+-			</others>
+-			<my_pet> <!-- He's targeting your pet -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>false</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</my_pet>
+-			<other_pets> <!-- He's targeting someone else's pet -->
+-				<melee>true</melee>
+-				<ranged>true</ranged>
+-				<damage>true</damage>
+-				<healing>true</healing>
+-				<misses>true</misses>
+-				<readies>true</readies>
+-				<casting>true</casting>
+-				<all>true</all>
+-			</other_pets>
+-			
+-			<monsters> <!-- He's targeting himself or another monster -->
+-				<melee>false</melee>
+-				<ranged>false</ranged>
+-				<damage>false</damage>
+-				<healing>false</healing>
+-				<misses>true</misses>
+-				<readies>false</readies>
+-				<casting>false</casting>
+-				<all>false</all>
+-			</monsters>
++
++        <enemies> <!-- Monster that your party has claimed doing something with one of the below targets -->
++            <me> <!-- He's targeting you! -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </me>
++            <party> <!-- He's targeting a party member -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </party>
++            <alliance> <!-- He's targeting an alliance member -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </alliance>
++            <others> <!-- He's targeting some guy nearby -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>true</readies>
++                <casting>true</casting>
++                <all>true</all>
++            </others>
++            <my_pet> <!-- He's targeting your pet -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_pet>
++            <my_fellow> <!-- He's targeting your adventuring fellow -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_fellow>
++            <other_pets> <!-- He's targeting someone else's pet -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>true</readies>
++                <casting>true</casting>
++                <all>true</all>
++            </other_pets>
++            <enemies> <!-- He's targeting himself or another monster your party has claimed -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </enemies>
++            <monsters> <!-- He's targeting another monster -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </monsters>
++        </enemies>
++
++        <monsters> <!-- NPC not claimed to your party is doing something with one of the below targets -->
++            <me> <!-- He's targeting you! -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </me>
++            <party> <!-- He's targeting a party member -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </party>
++            <alliance> <!-- He's targeting an alliance member -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </alliance>
++            <others> <!-- He's targeting some guy nearby -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>true</readies>
++                <casting>true</casting>
++                <all>true</all>
++            </others>
++            <my_pet> <!-- He's targeting your pet -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_pet>
++            <my_fellow> <!-- He's targeting your adventuring fellow -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>false</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </my_fellow>
++            <other_pets> <!-- He's targeting someone else's pet -->
++                <melee>true</melee>
++                <ranged>true</ranged>
++                <damage>true</damage>
++                <healing>true</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>true</readies>
++                <casting>true</casting>
++                <all>true</all>
++            </other_pets>
++            <enemies> <!-- He's targeting a monster your party has claimed -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </enemies>
++            <monsters> <!-- He's targeting himself or another monster -->
++                <melee>false</melee>
++                <ranged>false</ranged>
++                <damage>false</damage>
++                <healing>false</healing>
++                <misses>true</misses>
++                <items>false</items>
++                <uses>false</uses>
++                <readies>false</readies>
++                <casting>false</casting>
++                <all>false</all>
++            </monsters>
+         </monsters>
+     </global>
+ </settings>

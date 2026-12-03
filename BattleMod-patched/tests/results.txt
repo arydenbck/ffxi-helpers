@@ -1,0 +1,54 @@
+=== t_sets
+lists compared: 14 fixed lists + 0 replacement lists + 703 message_map entries; 3796518 membership checks
+differences:	message_map[420] @ 424
+=== t_player_info
+player_info: 10393 entities over 400 random worlds, 0 differences
+  filter classes exercised:	alliance=2671 enemies=1678 me=400 monsters=712 my_fellow=45 my_pet=161 other_pets=2672 others=943 party=1111
+  get_party() calls: stock 15393, patched 400  (38.5x fewer)
+stale-buff test: unclaimed mob while in a Reive -> stock filter=monsters, patched filter=enemies (expected enemies)
+=== t_actions
+(stock run with pristine resources per packet, patched with persistent resources)
+G1: 7200 random action packets (4 toggle sets x 4 filter sets), 5217 chat lines produced
+  identical output and identical blocked-message state: 6985
+  stock errors / patched fine (unknown ability or item id): 215
+  both succeed but output differs: 0
+  patched errors: 0
+    stock error site:	parse_action_packet.lua:864: attempt to index a nil value 	102
+    stock error site:	parse_action_packet.lua:865: attempt to index a nil value 	21
+    stock error site:	parse_action_packet.lua:849: attempt to index a nil value 	92
+resource rows carrying added fields after the patched run:	0
+=== t_bugs
+1 condensed targets with identical add effect        stock: ERROR parse_action_packet.lua:339: attempt to index a nil value  patched: ok, 2 line(s) 
+2 second target with two actions                     stock: ERROR parse_action_packet.lua:166: attempt to index a nil value  patched: ok, 3 line(s) 
+3 add effect only on second target                   stock: ERROR parse_action_packet.lua:339: attempt to index a nil value  patched: ok, 3 line(s) 
+4 add effect only on first target                    stock: ok, 2 line(s)                      patched: ok, 2 line(s) (identical output)
+5 spikes with different spike_effect_effect          stock: 0 spike line(s)                    patched: 0 spike line(s) (expected: stock folds them together by mistake)
+     stock  :	20|[2] [?Tester] 80 hit ?? EGoblin??Pickpocket // 28|[2] [EGoblin??Pickpocket] 30 counter ?? ?Tester
+     patched:	20|[2] [?Tester] 80 hit ?? EGoblin??Pickpocket // 28|[EGoblin??Pickpocket] 15 counter ?? ?Tester // 28|[EGoblin??Pickpocket] 15 counter ?? ?Tester
+6 spike filter message id argument                   stock: msgs: 1,1,1,33                     patched: msgs: 1,33,1,33 (main=1, spike=33)
+=== t_misc
+get_spell cat 2 msg 352  .name                 stock: nil                            patched: Ranged Attack              
+get_spell cat 2 msg 157  .name                 stock: nil                            patched: Ability 60         
+get_spell cat 12 msg 77  .name                 stock: nil                            patched: Ability 171        
+get_spell cat 12 msg 43  .name                 stock: nil                            patched: Ranged Attack              
+unknown add-effect message id (cat 1)          stock: parse_action_packet.lua:338: attempt to index a nil value  patched: ok                         
+unknown spike message id (cat 1)               stock: parse_action_packet.lua:389: attempt to index a nil value  patched: ok                         
+0x029 wears-off (206), unknown buff id         stock: battlemod.lua:559: attempt to index a nil value  patched: ok                         
+0x029 no-longer (204), unknown buff id         stock: battlemod.lua:387: attempt to index a nil value  patched: ok                         
+0x029 spirit bond (800), unknown buff id       stock: battlemod.lua:339: attempt to index a nil value  patched: ok                         
+0x029 log-form status msg 64, unknown buff     stock: battlemod.lua:430: attempt to index a nil value  patched: ok                         
+0x029 "to be level" (172) with bad rating      stock: battlemod.lua:475: attempt to concatenate a nil value  patched: ok                         
+0x029 206 with condensetargets off, unknown buff stock: battlemod.lua:559: attempt to index a nil value  patched: ok                         
+Greek mob move: colour codes after 1st / 3rd use stock: 2 / 8                          patched: 2 / 2                      
+check_filter with unknown filter name          stock: generic_helpers.lua:102: attempt to index a nil value  patched: true                       
+0x00E: 20000 entity packets over 3000 ids -> membership mismatches 0;  stock 0.327s  patched 0.014s  (22.7x)
+=== t_filters
+DNC: monster-actor combos 162. Hidden with OLD file: 27, with NEW file: 54.  Differing results -> unclaimed mobs: 0, party-claimed mobs: 27, player/pet actors: 0
+WAR: monster-actor combos 162. Hidden with OLD file: 45, with NEW file: 90.  Differing results -> unclaimed mobs: 0, party-claimed mobs: 45, player/pet actors: 0
+WHM: monster-actor combos 162. Hidden with OLD file: 20, with NEW file: 44.  Differing results -> unclaimed mobs: 2, party-claimed mobs: 22, player/pet actors: 0
+=== t_bench
+3000 action packets, 95%% full alliance, simplify+condense on
+              secs    lines  get_party()  T{}/S{} built   linear :contains
+  stock      0.933     2667        16100          33800              54126
+  patched    0.537     2721         3000              0                  0
+  speed-up 1.7x on the Lua side (stub get_party/get_mob are cheap; the real get_party marshals every member, so the real gain should be larger)
