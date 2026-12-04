@@ -19,6 +19,9 @@ Usage (in game):
     //tidy exclude remove <name> | clear      (//tidy unexclude <name> also works)
     //tidy box [on|off|gear|dupes|here|refresh|page <n|next|prev>|lines <n>|pos <x> <y>]
                                 on-screen, paginated report box (see below)
+    //tidy xbag <bags>          never touch these bags (comma separated; saved in settings.xml)
+    //tidy xbag                 list the excluded bags
+    //tidy xbag remove <bags> | clear      (//tidy bagexclude does the same)
     //tidy debug                toggle debug logging to tidy_debug.log
     //tidy help
 
@@ -47,6 +50,12 @@ Cross-character duplicates (//tidy dupes):
     you just picked up is included before findAll has saved it. Lists gear on 2+ characters, then gear with several
     copies on one character. Full list goes to tidy_gearcheck.txt.
 
+Bag exclusion (//tidy xbag):
+    Excluded bags are left alone: nothing is moved out of them, and they are skipped by "all" and "wardrobes".
+    Naming an excluded bag outright (//tidy safe) still works, so a one-off run does not need the list edited.
+    The list is stored in data/settings.xml and is shared by every character. Inventory cannot be excluded:
+    it is the destination.
+
 Exclusion list (//tidy exclude):
     Items on the list are left out of //tidy dupes, //tidy gearcheck and the on-screen box (chat and the .txt
     files). Add 'showall' to dupes / gearcheck to see them anyway. The list is stored as item ids in
@@ -62,7 +71,7 @@ On-screen box (//tidy box):
 
 _addon.name     = 'Tidy'
 _addon.author   = 'Aryden of Bismarck'
-_addon.version  = '0.5.0'
+_addon.version  = '0.6.0'
 _addon.commands = {'tidy'}
 
 local res    = require('resources')
@@ -145,6 +154,7 @@ local defaults = {
     here    = false,     -- box shows only gear the current character carries
     lines   = 18,        -- lines per page in the box
     exclude = '',        -- comma separated item ids hidden from the reports
+    exclude_bags = '',   -- comma separated bag names Tidy never touches
 }
 local settings = config.load(defaults)
 
@@ -164,6 +174,33 @@ local function save_excluded(set)
     local strs = {}
     for _, id in ipairs(ids) do strs[#strs + 1] = tostring(id) end
     settings.exclude = table.concat(strs, ',')
+    save_settings()
+end
+
+-- Bags Tidy must leave alone (set of bag names).
+local function excluded_bag_set()
+    local set = {}
+    for name in tostring(settings.exclude_bags or ''):gmatch('[%w]+') do
+        if BAG_BY_NAME[name] and name ~= 'inventory' then set[name] = true end
+    end
+    return set
+end
+
+-- Excluded bag names in bag order, as a list.
+local function excluded_bag_list()
+    local set, out = excluded_bag_set(), {}
+    for _, b in ipairs(BAGS) do
+        if set[b.name] then out[#out + 1] = b.name end
+    end
+    return out
+end
+
+local function save_excluded_bags(set)
+    local out = {}
+    for _, b in ipairs(BAGS) do
+        if set[b.name] then out[#out + 1] = b.name end
+    end
+    settings.exclude_bags = table.concat(out, ',')
     save_settings()
 end
 
@@ -310,9 +347,9 @@ end
 -- Argument parsing
 ------------------------------------------------------------------------
 local function default_sources()
-    local out = {}
+    local out, skip = {}, excluded_bag_set()
     for _, b in ipairs(BAGS) do
-        if b ~= INV then out[#out + 1] = b end
+        if b ~= INV and not skip[b.name] then out[#out + 1] = b end
     end
     return out
 end
@@ -320,9 +357,14 @@ end
 -- Returns list of source bags, or nil + error message.
 local function parse_bags(str)
     if not str or str:match('^%s*$') or str:lower():match('^%s*all%s*$') then
-        return default_sources()
+        local list = default_sources()
+        if #list == 0 then
+            return nil, 'Every bag is excluded. //tidy xbag to see the list, //tidy xbag clear to reset it.'
+        end
+        return list
     end
     local out, seen, bad, inv_only = {}, {}, {}, false
+    local skip = excluded_bag_set()
     local function add(b)
         if b == INV then inv_only = true return end
         if not seen[b.name] then
@@ -335,7 +377,7 @@ local function parse_bags(str)
         key = ALIASES[key] or key
         if key == 'wardrobes' then
             for _, b in ipairs(BAGS) do
-                if b.name:match('^wardrobe') then add(b) end
+                if b.name:match('^wardrobe') and not skip[b.name] then add(b) end
             end
         elseif BAG_BY_NAME[key] then
             add(BAG_BY_NAME[key])
@@ -348,7 +390,7 @@ local function parse_bags(str)
     end
     if #out == 0 then
         return nil, inv_only and 'Inventory is the destination; choose at least one other bag.'
-                              or 'No bags selected.'
+                              or 'No bags selected (the wardrobes are all excluded: //tidy xbag).'
     end
     return out
 end
@@ -1106,6 +1148,82 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
 end)
 
 ------------------------------------------------------------------------
+-- Bag exclusion (//tidy xbag)
+------------------------------------------------------------------------
+-- Turns "safe, wardrobes" into a list of bags. Returns list, or nil + error. Inventory is rejected.
+local function bags_from_text(str)
+    local out, seen, bad = {}, {}, {}
+    local function add(b)
+        if not seen[b.name] then seen[b.name] = true out[#out + 1] = b end
+    end
+    for token in tostring(str or ''):gmatch('[^,%s]+') do
+        local key = token:lower()
+        key = ALIASES[key] or key
+        if key == 'inventory' then
+            return nil, 'Inventory is the destination for //tidy, so it cannot be excluded.'
+        elseif key == 'wardrobes' then
+            for _, b in ipairs(BAGS) do
+                if b.name:match('^wardrobe') then add(b) end
+            end
+        elseif BAG_BY_NAME[key] then
+            add(BAG_BY_NAME[key])
+        else
+            bad[#bad + 1] = token
+        end
+    end
+    if #bad > 0 then
+        return nil, 'Unknown bag(s): ' .. table.concat(bad, ', ') .. '. Use //tidy bags for valid names.'
+    end
+    if #out == 0 then return nil, 'Name at least one bag, e.g. //tidy xbag safe,satchel' end
+    return out
+end
+
+local function show_excluded_bags()
+    local list = excluded_bag_list()
+    if #list == 0 then
+        say('No bags are excluded. //tidy xbag <bags> to add some (e.g. //tidy xbag safe2,case).')
+    else
+        say('Excluded bags (Tidy leaves these alone): ' .. table.concat(list, ', '))
+    end
+end
+
+local function run_bag_exclude(args)
+    local sub = args[1] and args[1]:lower() or ''
+    if sub == '' or sub == 'list' then
+        show_excluded_bags()
+        return
+    end
+    if sub == 'clear' or sub == 'reset' then
+        save_excluded_bags({})
+        say('Bag exclusion list cleared.')
+        return
+    end
+    local removing = (sub == 'remove' or sub == 'rm' or sub == 'del' or sub == 'delete')
+    local rest = {}
+    for i = (removing or sub == 'add') and 2 or 1, #args do rest[#rest + 1] = args[i] end
+    local bags, err = bags_from_text(table.concat(rest, ' '))
+    if not bags then say(err) return end
+
+    local set, changed = excluded_bag_set(), {}
+    for _, b in ipairs(bags) do
+        if removing and set[b.name] then
+            set[b.name] = nil
+            changed[#changed + 1] = b.name
+        elseif not removing and not set[b.name] then
+            set[b.name] = true
+            changed[#changed + 1] = b.name
+        end
+    end
+    if #changed == 0 then
+        say(removing and 'None of those bags were excluded.' or 'Those bags were already excluded.')
+    else
+        save_excluded_bags(set)
+        say((removing and 'No longer excluded: ' or 'Excluded: ') .. table.concat(changed, ', '))
+    end
+    show_excluded_bags()
+end
+
+------------------------------------------------------------------------
 -- Commands / events
 ------------------------------------------------------------------------
 local function show_help()
@@ -1114,6 +1232,7 @@ local function show_help()
     say('//tidy dupes [gear|stackable] [name]   items held by 2+ characters (reads findAll data)')
     say('//tidy gearcheck [here] [name]   gear on 2+ characters or in several copies ("here" = only gear you carry)')
     say('//tidy exclude [remove|clear] <item name>   hide items from dupes / gearcheck / the box')
+    say('//tidy xbag [remove|clear] <bags>   never touch these bags (no argument lists them)')
     say('//tidy box [on|off|gear|dupes|here|refresh|page <n>|lines <n>|pos <x> <y>]   on-screen report box')
     say('//tidy stop | bags | debug | help')
     say('Bags are comma separated, e.g. //tidy safe,satchel,wardrobes')
@@ -1136,6 +1255,8 @@ windower.register_event('addon command', function(cmd, ...)
         table.insert(args, 1, 'remove')
         run_exclude(args)
         box_refresh()
+    elseif cmd == 'xbag' or cmd == 'bagexclude' or cmd == 'xbags' then
+        run_bag_exclude(args)
     elseif cmd == 'box' then
         run_box(args)
     elseif cmd == 'stop' then
@@ -1148,6 +1269,8 @@ windower.register_event('addon command', function(cmd, ...)
         local names = {}
         for _, b in ipairs(BAGS) do names[#names + 1] = b.name end
         say('Bags: ' .. table.concat(names, ', ') .. ', wardrobes (all wardrobes), all')
+        local ex = excluded_bag_list()
+        if #ex > 0 then say('Excluded (//tidy xbag): ' .. table.concat(ex, ', ')) end
     elseif cmd == 'debug' then
         debug_enabled = not debug_enabled
         say('Debug logging: ' .. (debug_enabled and 'ON' or 'OFF'))
@@ -1161,8 +1284,16 @@ windower.register_event('addon command', function(cmd, ...)
         end
         for _, a in ipairs(args) do parts[#parts + 1] = a end
 
-        local sources, err = parse_bags(table.concat(parts, ' '))
+        local text = table.concat(parts, ' ')
+        local sources, err = parse_bags(text)
         if not sources then say(err) return end
+        local ex = excluded_bag_list()
+        if #ex > 0 then
+            local implicit = text:match('^%s*$') or text:lower():match('^%s*all%s*$')
+            if implicit or text:lower():find('wardrobes', 1, true) then
+                say('Leaving excluded bags alone: ' .. table.concat(ex, ', ') .. ' (//tidy xbag to change).')
+            end
+        end
         run(sources, dry)
     end
 end)
