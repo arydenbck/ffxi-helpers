@@ -102,7 +102,7 @@ On-screen box (//tidy box):
 
 _addon.name     = 'Tidy'
 _addon.author   = 'Aryden of Bismarck'
-_addon.version  = '0.9.2'
+_addon.version  = '0.9.3'
 _addon.commands = {'tidy'}
 
 local res    = require('resources')
@@ -578,6 +578,16 @@ local function execute(moves)
     return stats
 end
 
+local function layout_str(sc)
+    if not sc then return '?' end
+    local t = {}
+    for i, sl in ipairs(sc.slots) do
+        if i > 24 then t[#t + 1] = '...'; break end
+        t[#t + 1] = sl.slot .. ':' .. sl.id
+    end
+    return table.concat(t, ' ')
+end
+
 -- Sorts one bag through the game. Returns true, slots_before, slots_after or false, reason.
 -- Stackable items that sit in 2+ stacks of a bag, as text, for the debug log.
 local function split_summary(sc)
@@ -611,8 +621,14 @@ local function sort_bag(b)
     -- The game's Sort button sends outgoing packet 0x3A (Sort Item) with the bag id. That is what stacks AND
     -- compacts/reorders. windower.ffxi.stack_items only merges partial stacks, so it is just a fallback.
     local sent = false
+    dlog(('SORT %s: layout before: %s'):format(b.name, layout_str(before)))
     local okp, perr = pcall(function()
-        packets.inject(packets.new('outgoing', 0x3A, {Bag = b.id}))
+        local pk = packets.new('outgoing', 0x3A, {Bag = b.id})
+        local okb, raw = pcall(packets.build, pk)
+        if okb and type(raw) == 'string' then
+            dlog(('SORT %s: built 0x3A packet, %d bytes: %s'):format(b.name, #raw, (raw:gsub('.', function(c) return ('%02X '):format(c:byte()) end))))
+        end
+        packets.inject(pk)
     end)
     if okp then
         sent = true
@@ -628,6 +644,7 @@ local function sort_bag(b)
     end
     coroutine.sleep(MOVE_DELAY + 0.6)
     local after = scan(b)
+    dlog(('SORT %s: layout after:  %s'):format(b.name, layout_str(after)))
     dlog(('SORT %s: after %s slots. Splits: %s'):format(b.name, after and after.count or '?', after and split_summary(after) or '?'))
     return true, before.count, after and after.count or before.count
 end
@@ -1889,3 +1906,11 @@ end)
 
 local info = windower.ffxi.get_info and windower.ffxi.get_info()
 if info and info.logged_in then box_refresh_later(2) end
+
+-- Diagnostics: shows what the game itself sends when you click Sort, so it can be compared with Tidy's packet.
+windower.register_event('outgoing chunk', function(id, data, modified, injected)
+    if id == 0x3A then
+        dlog(('OUTGOING 0x3A (%s), %d bytes: %s'):format(injected and 'injected' or 'from game', #data,
+            (data:gsub('.', function(c) return ('%02X '):format(c:byte()) end))))
+    end
+end)
