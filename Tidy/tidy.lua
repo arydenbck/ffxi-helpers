@@ -102,7 +102,7 @@ On-screen box (//tidy box):
 
 _addon.name     = 'Tidy'
 _addon.author   = 'Aryden of Bismarck'
-_addon.version  = '0.9.0'
+_addon.version  = '0.9.1'
 _addon.commands = {'tidy'}
 
 local res    = require('resources')
@@ -579,16 +579,44 @@ local function execute(moves)
 end
 
 -- Sorts one bag through the game. Returns true, slots_before, slots_after or false, reason.
+-- Stackable items that sit in 2+ stacks of a bag, as text, for the debug log.
+local function split_summary(sc)
+    local per = {}
+    for _, sl in ipairs(sc.slots) do
+        if sl.stack > 1 then
+            local e = per[sl.id] or {name = sl.name, stacks = 0, total = 0, unfull = 0}
+            per[sl.id] = e
+            e.stacks, e.total = e.stacks + 1, e.total + sl.count
+            if sl.count < sl.stack then e.unfull = e.unfull + 1 end
+        end
+    end
+    local out = {}
+    for _, e in pairs(per) do
+        if e.unfull >= 1 and e.stacks >= 2 then
+            out[#out + 1] = ('%s: %d stacks (%d unfull), %d total'):format(e.name, e.stacks, e.unfull, e.total)
+        end
+    end
+    table.sort(out)
+    return #out > 0 and table.concat(out, '; ') or '(no item in 2+ stacks with an unfull one)'
+end
+
+-- Sorts one bag through the game. Returns true, slots_before, slots_after or false, reason.
 local function sort_bag(b)
     local before = scan(b)
-    if not before then return false, 'unavailable' end
-    local ok, e = pcall(windower.ffxi.stack_items, b.id)
-    if not ok then
-        dlog('stack_items failed for ' .. b.name .. ': ' .. tostring(e))
+    if not before then
+        dlog(('SORT %s: bag unreadable/unavailable'):format(b.name))
+        return false, 'unavailable'
+    end
+    dlog(('SORT %s (id %d): before %d/%d slots. Splits: %s'):format(b.name, b.id, before.count, before.max, split_summary(before)))
+    local res_ = {pcall(windower.ffxi.stack_items, b.id)}
+    if not res_[1] then
+        dlog(('SORT %s: stack_items raised an error: %s'):format(b.name, tostring(res_[2])))
         return false, 'the game refused it'
     end
+    dlog(('SORT %s: stack_items returned %s, %s'):format(b.name, tostring(res_[2]), tostring(res_[3])))
     coroutine.sleep(MOVE_DELAY + 0.6)
     local after = scan(b)
+    dlog(('SORT %s: after %s slots. Splits: %s'):format(b.name, after and after.count or '?', after and split_summary(after) or '?'))
     return true, before.count, after and after.count or before.count
 end
 
@@ -1472,6 +1500,30 @@ local function sort_sources(text)
     return out
 end
 
+
+-- //tidy diag: writes what Tidy can see to tidy_debug.log so a failing sort can be diagnosed.
+local function run_diag()
+    debug_enabled = true
+    local info = windower.ffxi.get_info and windower.ffxi.get_info() or {}
+    dlog('===== DIAG Tidy ' .. tostring(_addon.version) .. ' =====')
+    dlog(('windower.ffxi.stack_items: %s, move_item: %s, get_item: %s'):format(
+        type(windower.ffxi.stack_items), type(windower.ffxi.move_item), type(windower.ffxi.get_item)))
+    dlog(('zone %s, mog_house=%s, logged_in=%s'):format(tostring(info.zone), tostring(info.mog_house), tostring(info.logged_in)))
+    dlog(('settings: auto=%s home=%s sort_key=%s exclude_bags=%s'):format(
+        tostring(settings.auto), tostring(settings.home), tostring(settings.sort_key), tostring(settings.exclude_bags)))
+    for _, b in ipairs(BAGS) do
+        local ok, items = pcall(windower.ffxi.get_items, b.name)
+        if ok and type(items) == 'table' then
+            local sc = scan(b)
+            dlog(('bag %-10s id %2d enabled=%s count=%s/%s  %s'):format(b.name, b.id, tostring(items.enabled),
+                tostring(items.count), tostring(items.max), sc and split_summary(sc) or '(not readable by Tidy)'))
+        else
+            dlog(('bag %-10s id %2d get_items failed'):format(b.name, b.id))
+        end
+    end
+    say('Diagnostics written to tidy_debug.log in addons/tidy. Now run //tidy sort <bag> (e.g. //tidy sort satchel) and send me the log file.')
+end
+
 local function run_sort(args)
     if running then say('Already running. //tidy stop to abort.') return end
     if not windower.ffxi.get_player() then say('Not logged in.') return end
@@ -1562,7 +1614,9 @@ local function auto_flush()
     local skip, mog = excluded_bag_set(), in_mog_house()
     for _, id in ipairs(ids) do
         local b = BAG_BY_ID[id]
-        if b and not skip[b.name] and not (b.mog and mog == false) and not running then
+        if not b or skip[b.name] or (b.mog and mog == false) or running then
+            dlog(('AUTO: skipped bag id %s (excluded, Mog House-only outside it, or Tidy running)'):format(tostring(id)))
+        else
             local ok, before, after = sort_bag(b)
             if ok and before - after > 0 then
                 say(('Auto-sorted %s: %d -> %d slots used (freed %d).'):format(b.name, before, after, before - after))
@@ -1589,11 +1643,21 @@ end
 -- 0x01E item quantity, 0x01F item assign, 0x020 item update: all carry the bag the change happened in.
 windower.register_event('incoming chunk', function(id, data)
     if (id ~= 0x1E and id ~= 0x1F and id ~= 0x20) or auto_mode() == 'off' then return end
-    if running or os.clock() < ignore_item_packets_until then return end
+    if running or os.clock() < ignore_item_packets_until then
+        dlog(('AUTO: item packet 0x%02X ignored (%s)'):format(id, running and 'Tidy is running' or 'own-sort window'))
+        return
+    end
     local ok, p = pcall(packets.parse, 'incoming', data)
     local b = ok and p and BAG_BY_ID[p.Bag]
-    if not b then return end
-    if auto_mode() == 'mog' and not in_auto_mog(b) then return end
+    if not b then
+        dlog(('AUTO: item packet 0x%02X, bag not recognised (parse ok=%s, Bag=%s)'):format(id, tostring(ok), tostring(ok and p and p.Bag)))
+        return
+    end
+    if auto_mode() == 'mog' and not in_auto_mog(b) then
+        dlog(('AUTO: item packet 0x%02X in %s ignored (not a storage bag)'):format(id, b.name))
+        return
+    end
+    dlog(('AUTO: item packet 0x%02X in %s queued'):format(id, b.name))
     auto_pending[b.id] = true
     auto_last = os.clock()
     auto_wait()
@@ -1708,6 +1772,7 @@ local function show_help()
     say('//tidy sortkey <key|off>   bind a key to //tidy sort (e.g. !s = Alt+S)')
     say('//tidy xbag [remove|clear] <bags>   never touch these bags (no argument lists them)')
     say('//tidy box [on|off|gear|dupes|here|refresh|page <n>|lines <n>|pos <x> <y>]   on-screen report box')
+    say('//tidy diag   write diagnostics to tidy_debug.log (for troubleshooting sort)')
     say('//tidy stop | bags | debug | help')
     say('Bags are comma separated, e.g. //tidy safe,satchel,wardrobes')
 end
@@ -1731,6 +1796,8 @@ windower.register_event('addon command', function(cmd, ...)
         box_refresh()
     elseif cmd == 'sort' or cmd == 'stack' then
         run_sort(args)
+    elseif cmd == 'diag' then
+        run_diag()
     elseif cmd == 'auto' then
         run_auto(args)
     elseif cmd == 'home' then
