@@ -11,7 +11,6 @@ Windower 4 addons for Final Fantasy XI.
 | [Trusts](Trusts/) | Trust sets and trust management | [Trusts.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Trusts/Trusts.zip) |
 | [QuickTrade](QuickTrade/) | Quickly trade items to NPCs, with loop support | [QuickTrade.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/QuickTrade/QuickTrade.zip) |
 | [Tidy](Tidy/) | Consolidate split stacks and find duplicate items and gear across all your characters | [Tidy.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Tidy/Tidy.zip) |
-| [Tally](Tally/) | Combat parser for you, party, alliance, pets and trusts (phase 1: damage view, untested in game) | [Tally.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Tally/Tally.zip) |
 | [BuffList](BuffList/) | On-screen list of your current status effects by name, including buffs and debuffs from other players | [BuffList.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/BuffList/BuffList.zip) |
 | [Craft](Craft/) | Crafting queue with a synth list and a remaining-synths countdown | [Craft.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Craft/Craft.zip) |
 | [GearInfo (fixed)](GearInfo/) | Fixes and performance work for Sebyg666's GearInfo: trust values from the game, no UI redraw, no `background` nil error, calculation fixes (overlay for the original addon) | [GearInfo.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/GearInfo/GearInfo.zip) |
