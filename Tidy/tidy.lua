@@ -21,6 +21,8 @@ Usage (in game):
                                 on-screen, paginated report box (see below)
     //tidy sort [bags]          have the game stack/sort the bags (default: all bags, Inventory included)
     //tidy sort dry [bags]      show which bags would be sorted
+    //tidy auto [off|mog|all]   re-sort a bag about 1 s after items stop moving in it (mog = Mog House bags only)
+    //tidy sortkey <key|off>    bind a key to //tidy sort (Windower key syntax, e.g. !s = Alt+S)
     //tidy xbag <bags>          never touch these bags (comma separated; saved in settings.xml)
     //tidy xbag                 list the excluded bags
     //tidy xbag remove <bags> | clear      (//tidy bagexclude does the same)
@@ -58,6 +60,14 @@ Sorting (//tidy sort):
     inside the Mog House, and locked/unavailable bags are skipped. After each bag Tidy re-reads it and reports
     how many slots it freed.
 
+Auto sort (//tidy auto):
+    Watches the game's item packets. When items move in or out of a bag, Tidy waits until nothing has changed
+    in it for AUTO_SORT_DELAY (1 s), then sorts that bag. Modes: off (default), mog (Mog House bags only:
+    safe, safe2, storage, locker), all (any bag). Excluded bags (//tidy xbag) are never auto-sorted. Tidy ignores
+    the item packets caused by its own sorting and by //tidy consolidation, so it cannot loop. A chat line is only
+    printed when a sort actually freed slots. The mode is saved for all characters.
+    //tidy sortkey <key> binds a key to //tidy sort (Windower key syntax: ^ = Ctrl, ! = Alt, @ = Win, ~ = Shift).
+
 Bag exclusion (//tidy xbag):
     Excluded bags are left alone by //tidy and //tidy sort: nothing is moved out of them, and they are skipped
     by "all" and "wardrobes". Naming an excluded bag outright (//tidy safe, //tidy sort safe) still works, so a
@@ -79,18 +89,21 @@ On-screen box (//tidy box):
 
 _addon.name     = 'Tidy'
 _addon.author   = 'Aryden of Bismarck'
-_addon.version  = '0.7.0'
+_addon.version  = '0.8.0'
 _addon.commands = {'tidy'}
 
 local res    = require('resources')
 local config = require('config')
 local texts  = require('texts')
+local packets = require('packets')
 
 ------------------------------------------------------------------------
 -- Tunables
 ------------------------------------------------------------------------
 local RESERVE_SLOTS  = 1     -- Inventory slots that must remain free after a move
 local MOVE_DELAY     = 0.6   -- seconds between moves
+local AUTO_SORT_DELAY = 1.0  -- seconds without item changes in a bag before it is auto-sorted
+local AUTO_IGNORE_AFTER = 3   -- seconds after our own sort during which item packets are ignored
 local VERIFY_TIMEOUT = 4     -- seconds to wait for the server to confirm a move
 local MAX_BAG_FAILS  = 3     -- unconfirmed moves before a bag is abandoned
 local debug_enabled  = true  -- writes tidy_debug.log in the addon folder
@@ -134,6 +147,12 @@ local ALIASES = {
 local running        = false
 local stop_requested = false
 
+-- Item packets caused by Tidy's own moves/sorts must not trigger the auto sort.
+local ignore_item_packets_until = 0
+local function note_own_sort()
+    ignore_item_packets_until = os.clock() + AUTO_IGNORE_AFTER
+end
+
 ------------------------------------------------------------------------
 -- Output helpers
 ------------------------------------------------------------------------
@@ -163,6 +182,8 @@ local defaults = {
     lines   = 18,        -- lines per page in the box
     exclude = '',        -- comma separated item ids hidden from the reports
     exclude_bags = '',   -- comma separated bag names Tidy never touches
+    auto = 'off',        -- auto sort: 'off', 'mog' (Mog House bags only) or 'all'
+    sort_key = '',       -- Windower key bound to //tidy sort ('' = none)
 }
 local settings = config.load(defaults)
 
@@ -596,6 +617,7 @@ local function run(sources, dry)
             summarize_remaining_splits()
         end
         body()
+        note_own_sort()
         running, stop_requested = false, false
     end, 0)
 end
@@ -1212,6 +1234,20 @@ local function sort_sources(text)
     return out
 end
 
+-- Sorts one bag through the game. Returns true, slots_before, slots_after or false, reason.
+local function sort_bag(b)
+    local before = scan(b)
+    if not before then return false, 'unavailable' end
+    local ok, e = pcall(windower.ffxi.stack_items, b.id)
+    if not ok then
+        dlog('stack_items failed for ' .. b.name .. ': ' .. tostring(e))
+        return false, 'the game refused it'
+    end
+    coroutine.sleep(MOVE_DELAY + 0.6)
+    local after = scan(b)
+    return true, before.count, after and after.count or before.count
+end
+
 local function run_sort(args)
     if running then say('Already running. //tidy stop to abort.') return end
     if not windower.ffxi.get_player() then say('Not logged in.') return end
@@ -1227,8 +1263,9 @@ local function run_sort(args)
         say('This Windower build has no stack_items. Update Windower and try again.')
         return
     end
+    local implicit = text:match('^%s*$') or text:lower():match('^%s*all%s*$')
     local ex = excluded_bag_list()
-    if #ex > 0 and (text:match('^%s*$') or text:lower():match('^%s*all%s*$')) then
+    if #ex > 0 and implicit then
         say('Leaving excluded bags alone: ' .. table.concat(ex, ', ') .. ' (//tidy xbag to change).')
     end
 
@@ -1240,34 +1277,29 @@ local function run_sort(args)
             if stop_requested then break end
             if b.mog and mog == false then
                 skipped[#skipped + 1] = b.name .. ' (only reachable in the Mog House)'
-            else
-                local before = scan(b)
-                if not before then
-                    -- bags a character does not have (locked wardrobes etc.) are only worth mentioning when asked for by name
-                    if not (text:match('^%s*$') or text:lower():match('^%s*all%s*$')) then
-                        skipped[#skipped + 1] = b.name .. ' (unavailable)'
-                    end
-                elseif dry then
-                    say(('Would sort %s (%d/%d slots used).'):format(b.name, before.count, before.max))
+            elseif dry then
+                local sc = scan(b)
+                if sc then
+                    say(('Would sort %s (%d/%d slots used).'):format(b.name, sc.count, sc.max))
                     done = done + 1
-                else
-                    local ok, e = pcall(windower.ffxi.stack_items, b.id)
-                    if not ok then
-                        dlog('stack_items failed for ' .. b.name .. ': ' .. tostring(e))
-                        skipped[#skipped + 1] = b.name .. ' (the game refused it)'
-                    else
-                        coroutine.sleep(MOVE_DELAY + 0.6)
-                        local after = scan(b)
-                        local freed = after and (before.count - after.count) or 0
-                        freed_total = freed_total + math.max(freed, 0)
-                        say(('Sorted %s: %d -> %d slots used%s.'):format(b.name, before.count,
-                            after and after.count or before.count,
-                            freed > 0 and (' (freed ' .. freed .. ')') or ''))
-                        done = done + 1
-                    end
+                elseif not implicit then
+                    skipped[#skipped + 1] = b.name .. ' (unavailable)'
+                end
+            else
+                local ok, before, after = sort_bag(b)
+                if ok then
+                    local freed = before - after
+                    freed_total = freed_total + math.max(freed, 0)
+                    say(('Sorted %s: %d -> %d slots used%s.'):format(b.name, before, after,
+                        freed > 0 and (' (freed ' .. freed .. ')') or ''))
+                    done = done + 1
+                elseif before == 'the game refused it' or not implicit then
+                    -- bags a character does not have (locked wardrobes etc.) are only worth mentioning when asked for by name
+                    skipped[#skipped + 1] = b.name .. ' (' .. tostring(before) .. ')'
                 end
             end
         end
+        note_own_sort()
         if #skipped > 0 then say('Skipped: ' .. table.concat(skipped, ', ') .. '.') end
         if dry then
             say(('Dry run: %d bag(s) would be sorted.'):format(done))
@@ -1276,6 +1308,116 @@ local function run_sort(args)
         end
         running, stop_requested = false, false
     end, 0)
+end
+
+------------------------------------------------------------------------
+-- Auto sort (//tidy auto) and the sort key (//tidy sortkey)
+------------------------------------------------------------------------
+local BAG_BY_ID = {}
+for _, b in ipairs(BAGS) do BAG_BY_ID[b.id] = b end
+
+local auto_pending = {}     -- bag id -> true
+local auto_last    = 0      -- os.clock() of the last relevant item change
+local auto_waiting = false  -- a waiter coroutine is scheduled
+
+local function auto_mode()
+    local m = tostring(settings.auto or 'off'):lower()
+    if m == 'mog' or m == 'all' then return m end
+    return 'off'
+end
+
+local function auto_flush()
+    local ids = {}
+    for id in pairs(auto_pending) do ids[#ids + 1] = id end
+    table.sort(ids)
+    auto_pending = {}
+    local skip, mog = excluded_bag_set(), in_mog_house()
+    for _, id in ipairs(ids) do
+        local b = BAG_BY_ID[id]
+        if b and not skip[b.name] and not (b.mog and mog == false) and not running then
+            local ok, before, after = sort_bag(b)
+            if ok and before - after > 0 then
+                say(('Auto-sorted %s: %d -> %d slots used (freed %d).'):format(b.name, before, after, before - after))
+            end
+        end
+    end
+    note_own_sort()
+end
+
+local function auto_wait()
+    if auto_waiting then return end
+    auto_waiting = true
+    coroutine.schedule(function()
+        while true do
+            local left = AUTO_SORT_DELAY - (os.clock() - auto_last)
+            if left <= 0 then break end
+            coroutine.sleep(left)
+        end
+        auto_waiting = false
+        if auto_mode() ~= 'off' and next(auto_pending) then auto_flush() end
+    end, 0)
+end
+
+-- 0x01E item quantity, 0x01F item assign, 0x020 item update: all carry the bag the change happened in.
+windower.register_event('incoming chunk', function(id, data)
+    if (id ~= 0x1E and id ~= 0x1F and id ~= 0x20) or auto_mode() == 'off' then return end
+    if running or os.clock() < ignore_item_packets_until then return end
+    local ok, p = pcall(packets.parse, 'incoming', data)
+    local b = ok and p and BAG_BY_ID[p.Bag]
+    if not b then return end
+    if auto_mode() == 'mog' and not b.mog then return end
+    auto_pending[b.id] = true
+    auto_last = os.clock()
+    auto_wait()
+end)
+
+local function run_auto(args)
+    local sub = args[1] and args[1]:lower() or ''
+    if sub == 'on' then sub = 'mog' end
+    if sub == 'mog' or sub == 'all' or sub == 'off' then
+        settings.auto = sub
+        save_settings()
+        auto_pending = {}
+    elseif sub ~= '' then
+        say('Use //tidy auto off | mog | all')
+        return
+    end
+    local m = auto_mode()
+    if m == 'off' then
+        say('Auto sort: OFF.')
+    else
+        say(('Auto sort: %s. A bag is sorted %.1f s after items stop moving in it%s.')
+            :format(m:upper(), AUTO_SORT_DELAY, m == 'mog' and ' (Mog House bags only)' or ''))
+    end
+end
+
+local function bind_sort_key(key)
+    if key and key ~= '' then windower.send_command('bind ' .. key .. ' tidy sort') end
+end
+
+local function unbind_sort_key(key)
+    if key and key ~= '' then windower.send_command('unbind ' .. key) end
+end
+
+local function run_sortkey(args)
+    local key = args[1]
+    if not key or key == '' then
+        local k = tostring(settings.sort_key or '')
+        say(k == '' and 'No sort key set. //tidy sortkey <key>, e.g. //tidy sortkey !s (Alt+S).'
+                     or ('Sort key: ' .. k .. '. //tidy sortkey off to remove it.'))
+        return
+    end
+    unbind_sort_key(settings.sort_key)
+    if key:lower() == 'off' or key:lower() == 'none' then
+        settings.sort_key = ''
+        save_settings()
+        say('Sort key removed.')
+        return
+    end
+    settings.sort_key = key
+    save_settings()
+    bind_sort_key(key)
+    say(('%s now runs //tidy sort. (^ = Ctrl, ! = Alt, @ = Win, ~ = Shift.)'):format(key))
 end
 
 local function show_excluded_bags()
@@ -1333,6 +1475,8 @@ local function show_help()
     say('//tidy gearcheck [here] [name]   gear on 2+ characters or in several copies ("here" = only gear you carry)')
     say('//tidy exclude [remove|clear] <item name>   hide items from dupes / gearcheck / the box')
     say('//tidy sort [dry] [bags]   have the game stack/sort the bags (default: all bags, Inventory included)')
+    say('//tidy auto [off|mog|all]   re-sort a bag 1 s after items stop moving in it (mog = Mog House bags only)')
+    say('//tidy sortkey <key|off>   bind a key to //tidy sort (e.g. !s = Alt+S)')
     say('//tidy xbag [remove|clear] <bags>   never touch these bags (no argument lists them)')
     say('//tidy box [on|off|gear|dupes|here|refresh|page <n>|lines <n>|pos <x> <y>]   on-screen report box')
     say('//tidy stop | bags | debug | help')
@@ -1358,6 +1502,10 @@ windower.register_event('addon command', function(cmd, ...)
         box_refresh()
     elseif cmd == 'sort' or cmd == 'stack' then
         run_sort(args)
+    elseif cmd == 'auto' then
+        run_auto(args)
+    elseif cmd == 'sortkey' then
+        run_sortkey(args)
     elseif cmd == 'xbag' or cmd == 'bagexclude' or cmd == 'xbags' then
         run_bag_exclude(args)
     elseif cmd == 'box' then
@@ -1399,6 +1547,11 @@ windower.register_event('addon command', function(cmd, ...)
         end
         run(sources, dry)
     end
+end)
+
+bind_sort_key(settings.sort_key)
+windower.register_event('unload', function()
+    unbind_sort_key(settings.sort_key)
 end)
 
 windower.register_event('zone change', function()
