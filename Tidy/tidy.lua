@@ -19,6 +19,8 @@ Usage (in game):
     //tidy exclude remove <name> | clear      (//tidy unexclude <name> also works)
     //tidy box [on|off|gear|dupes|here|refresh|page <n|next|prev>|lines <n>|pos <x> <y>]
                                 on-screen, paginated report box (see below)
+    //tidy sort [bags]          have the game stack/sort the bags (default: all bags, Inventory included)
+    //tidy sort dry [bags]      show which bags would be sorted
     //tidy xbag <bags>          never touch these bags (comma separated; saved in settings.xml)
     //tidy xbag                 list the excluded bags
     //tidy xbag remove <bags> | clear      (//tidy bagexclude does the same)
@@ -50,11 +52,17 @@ Cross-character duplicates (//tidy dupes):
     you just picked up is included before findAll has saved it. Lists gear on 2+ characters, then gear with several
     copies on one character. Full list goes to tidy_gearcheck.txt.
 
+Sorting (//tidy sort):
+    Asks the game to stack and sort each selected bag (windower.ffxi.stack_items), the same as the Sort button
+    in the item menu. Nothing is moved between bags. Mog House bags (safe, safe2, storage, locker) are only done
+    inside the Mog House, and locked/unavailable bags are skipped. After each bag Tidy re-reads it and reports
+    how many slots it freed.
+
 Bag exclusion (//tidy xbag):
-    Excluded bags are left alone: nothing is moved out of them, and they are skipped by "all" and "wardrobes".
-    Naming an excluded bag outright (//tidy safe) still works, so a one-off run does not need the list edited.
-    The list is stored in data/settings.xml and is shared by every character. Inventory cannot be excluded:
-    it is the destination.
+    Excluded bags are left alone by //tidy and //tidy sort: nothing is moved out of them, and they are skipped
+    by "all" and "wardrobes". Naming an excluded bag outright (//tidy safe, //tidy sort safe) still works, so a
+    one-off run does not need the list edited. The list is stored in data/settings.xml and is shared by every
+    character. Excluding Inventory only affects //tidy sort; for consolidation Inventory is always the destination.
 
 Exclusion list (//tidy exclude):
     Items on the list are left out of //tidy dupes, //tidy gearcheck and the on-screen box (chat and the .txt
@@ -71,7 +79,7 @@ On-screen box (//tidy box):
 
 _addon.name     = 'Tidy'
 _addon.author   = 'Aryden of Bismarck'
-_addon.version  = '0.6.0'
+_addon.version  = '0.7.0'
 _addon.commands = {'tidy'}
 
 local res    = require('resources')
@@ -181,7 +189,7 @@ end
 local function excluded_bag_set()
     local set = {}
     for name in tostring(settings.exclude_bags or ''):gmatch('[%w]+') do
-        if BAG_BY_NAME[name] and name ~= 'inventory' then set[name] = true end
+        if BAG_BY_NAME[name] then set[name] = true end
     end
     return set
 end
@@ -1159,9 +1167,7 @@ local function bags_from_text(str)
     for token in tostring(str or ''):gmatch('[^,%s]+') do
         local key = token:lower()
         key = ALIASES[key] or key
-        if key == 'inventory' then
-            return nil, 'Inventory is the destination for //tidy, so it cannot be excluded.'
-        elseif key == 'wardrobes' then
+        if key == 'wardrobes' then
             for _, b in ipairs(BAGS) do
                 if b.name:match('^wardrobe') then add(b) end
             end
@@ -1176,6 +1182,100 @@ local function bags_from_text(str)
     end
     if #out == 0 then return nil, 'Name at least one bag, e.g. //tidy xbag safe,satchel' end
     return out
+end
+
+-- Bags for //tidy sort: no text / "all" = every bag that is not excluded (Inventory included);
+-- bags named outright are always used, even when excluded.
+local function sort_sources(text)
+    if not text or text:match('^%s*$') or text:lower():match('^%s*all%s*$') then
+        local out, skip = {}, excluded_bag_set()
+        for _, b in ipairs(BAGS) do
+            if not skip[b.name] then out[#out + 1] = b end
+        end
+        if #out == 0 then
+            return nil, 'Every bag is excluded. //tidy xbag to see the list, //tidy xbag clear to reset it.'
+        end
+        return out
+    end
+    local list, err = bags_from_text(text)
+    if not list then return nil, err end
+    local skip = excluded_bag_set()
+    local out = {}
+    for _, b in ipairs(list) do
+        -- "wardrobes" is a group: leave out excluded members; a single named bag is always honoured
+        if not (text:lower():find('wardrobes', 1, true) and b.name:match('^wardrobe') and skip[b.name]
+                and not text:lower():find(b.name, 1, true)) then
+            out[#out + 1] = b
+        end
+    end
+    if #out == 0 then return nil, 'No bags selected (the wardrobes are all excluded: //tidy xbag).' end
+    return out
+end
+
+local function run_sort(args)
+    if running then say('Already running. //tidy stop to abort.') return end
+    if not windower.ffxi.get_player() then say('Not logged in.') return end
+    local dry = false
+    if args[1] and (args[1]:lower() == 'dry' or args[1]:lower() == 'preview') then
+        dry = true
+        table.remove(args, 1)
+    end
+    local text = table.concat(args, ' ')
+    local bags, err = sort_sources(text)
+    if not bags then say(err) return end
+    if not dry and type(windower.ffxi.stack_items) ~= 'function' then
+        say('This Windower build has no stack_items. Update Windower and try again.')
+        return
+    end
+    local ex = excluded_bag_list()
+    if #ex > 0 and (text:match('^%s*$') or text:lower():match('^%s*all%s*$')) then
+        say('Leaving excluded bags alone: ' .. table.concat(ex, ', ') .. ' (//tidy xbag to change).')
+    end
+
+    running, stop_requested = true, false
+    coroutine.schedule(function()
+        local mog = in_mog_house()
+        local done, freed_total, skipped = 0, 0, {}
+        for _, b in ipairs(bags) do
+            if stop_requested then break end
+            if b.mog and mog == false then
+                skipped[#skipped + 1] = b.name .. ' (only reachable in the Mog House)'
+            else
+                local before = scan(b)
+                if not before then
+                    -- bags a character does not have (locked wardrobes etc.) are only worth mentioning when asked for by name
+                    if not (text:match('^%s*$') or text:lower():match('^%s*all%s*$')) then
+                        skipped[#skipped + 1] = b.name .. ' (unavailable)'
+                    end
+                elseif dry then
+                    say(('Would sort %s (%d/%d slots used).'):format(b.name, before.count, before.max))
+                    done = done + 1
+                else
+                    local ok, e = pcall(windower.ffxi.stack_items, b.id)
+                    if not ok then
+                        dlog('stack_items failed for ' .. b.name .. ': ' .. tostring(e))
+                        skipped[#skipped + 1] = b.name .. ' (the game refused it)'
+                    else
+                        coroutine.sleep(MOVE_DELAY + 0.6)
+                        local after = scan(b)
+                        local freed = after and (before.count - after.count) or 0
+                        freed_total = freed_total + math.max(freed, 0)
+                        say(('Sorted %s: %d -> %d slots used%s.'):format(b.name, before.count,
+                            after and after.count or before.count,
+                            freed > 0 and (' (freed ' .. freed .. ')') or ''))
+                        done = done + 1
+                    end
+                end
+            end
+        end
+        if #skipped > 0 then say('Skipped: ' .. table.concat(skipped, ', ') .. '.') end
+        if dry then
+            say(('Dry run: %d bag(s) would be sorted.'):format(done))
+        else
+            say(('Done%s. Sorted %d bag(s), freed %d slot(s).'):format(stop_requested and ' (stopped)' or '', done, freed_total))
+        end
+        running, stop_requested = false, false
+    end, 0)
 end
 
 local function show_excluded_bags()
@@ -1232,6 +1332,7 @@ local function show_help()
     say('//tidy dupes [gear|stackable] [name]   items held by 2+ characters (reads findAll data)')
     say('//tidy gearcheck [here] [name]   gear on 2+ characters or in several copies ("here" = only gear you carry)')
     say('//tidy exclude [remove|clear] <item name>   hide items from dupes / gearcheck / the box')
+    say('//tidy sort [dry] [bags]   have the game stack/sort the bags (default: all bags, Inventory included)')
     say('//tidy xbag [remove|clear] <bags>   never touch these bags (no argument lists them)')
     say('//tidy box [on|off|gear|dupes|here|refresh|page <n>|lines <n>|pos <x> <y>]   on-screen report box')
     say('//tidy stop | bags | debug | help')
@@ -1255,6 +1356,8 @@ windower.register_event('addon command', function(cmd, ...)
         table.insert(args, 1, 'remove')
         run_exclude(args)
         box_refresh()
+    elseif cmd == 'sort' or cmd == 'stack' then
+        run_sort(args)
     elseif cmd == 'xbag' or cmd == 'bagexclude' or cmd == 'xbags' then
         run_bag_exclude(args)
     elseif cmd == 'box' then

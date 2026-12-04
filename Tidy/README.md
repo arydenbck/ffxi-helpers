@@ -18,6 +18,7 @@ Inventory housekeeping for Windower 4.
 | `//tidy stop` | Abort a run in progress |
 | `//tidy dupes [gear\|stackable] [name]` | Items held by 2+ characters |
 | `//tidy gearcheck [here] [name]` | Armor/weapons on 2+ characters, or in several copies on one (`here` = only gear the current character carries) |
+| `//tidy sort [dry] [bags]` | Has the game stack and sort each bag (like the Sort button in the item menu). Default: every bag that isn't excluded, Inventory included. Mog House bags only inside the Mog House. Reports slots freed per bag |
 | `//tidy xbag [remove\|clear] <bags>` | Never touch these bags (comma separated; no argument lists them). Skipped by `//tidy`, `all` and `wardrobes`; naming a bag outright still works. Saved for all characters |
 | `//tidy exclude <item name>` | Hide an item from the reports and box (`remove <name>`, `clear`, or no argument to list) |
 | `//tidy box [on\|off\|gear\|dupes\|here\|refresh\|page <n>\|lines <n>\|pos <x> <y>]` | Persistent on-screen report box |
