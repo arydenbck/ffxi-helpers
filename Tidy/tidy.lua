@@ -68,7 +68,7 @@ Home-bag mode (//tidy home on):
     //tidy home off goes back to the original behaviour. //tidy dry shows the plan in either mode.
 
 Sorting (//tidy sort):
-    Asks the game to stack and sort each selected bag (windower.ffxi.stack_items), the same as the Sort button
+    Asks the game to sort each selected bag (outgoing packet 0x3A, the same as the Sort button)
     in the item menu. Nothing is moved between bags. Mog House bags (safe, safe2, storage, locker) are only done
     inside the Mog House, and locked/unavailable bags are skipped. After each bag Tidy re-reads it and reports
     how many slots it freed.
@@ -102,7 +102,7 @@ On-screen box (//tidy box):
 
 _addon.name     = 'Tidy'
 _addon.author   = 'Aryden of Bismarck'
-_addon.version  = '0.9.1'
+_addon.version  = '0.9.2'
 _addon.commands = {'tidy'}
 
 local res    = require('resources')
@@ -608,12 +608,24 @@ local function sort_bag(b)
         return false, 'unavailable'
     end
     dlog(('SORT %s (id %d): before %d/%d slots. Splits: %s'):format(b.name, b.id, before.count, before.max, split_summary(before)))
-    local res_ = {pcall(windower.ffxi.stack_items, b.id)}
-    if not res_[1] then
-        dlog(('SORT %s: stack_items raised an error: %s'):format(b.name, tostring(res_[2])))
-        return false, 'the game refused it'
+    -- The game's Sort button sends outgoing packet 0x3A (Sort Item) with the bag id. That is what stacks AND
+    -- compacts/reorders. windower.ffxi.stack_items only merges partial stacks, so it is just a fallback.
+    local sent = false
+    local okp, perr = pcall(function()
+        packets.inject(packets.new('outgoing', 0x3A, {Bag = b.id}))
+    end)
+    if okp then
+        sent = true
+        dlog(('SORT %s: injected packet 0x3A (Bag=%d)'):format(b.name, b.id))
+    else
+        dlog(('SORT %s: 0x3A injection failed (%s), falling back to stack_items'):format(b.name, tostring(perr)))
+        local res_ = {pcall(windower.ffxi.stack_items, b.id)}
+        if not res_[1] then
+            dlog(('SORT %s: stack_items raised an error: %s'):format(b.name, tostring(res_[2])))
+            return false, 'the game refused it'
+        end
+        sent = true
     end
-    dlog(('SORT %s: stack_items returned %s, %s'):format(b.name, tostring(res_[2]), tostring(res_[3])))
     coroutine.sleep(MOVE_DELAY + 0.6)
     local after = scan(b)
     dlog(('SORT %s: after %s slots. Splits: %s'):format(b.name, after and after.count or '?', after and split_summary(after) or '?'))
