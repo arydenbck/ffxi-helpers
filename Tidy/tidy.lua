@@ -19,6 +19,7 @@ Usage (in game):
     //tidy exclude remove <name> | clear      (//tidy unexclude <name> also works)
     //tidy box [on|off|gear|dupes|here|refresh|page <n|next|prev>|lines <n>|pos <x> <y>]
                                 on-screen, paginated report box (see below)
+    //tidy home [on|off]       toggle home-bag mode (see below); off = //tidy pulls split stacks into Inventory
     //tidy sort [bags]          have the game stack/sort the bags (default: all bags, Inventory included)
     //tidy sort dry [bags]      show which bags would be sorted
     //tidy auto [off|mog|all]   re-sort a bag about 1 s after items stop moving in it (mog = storage bags, see below)
@@ -53,6 +54,18 @@ Cross-character duplicates (//tidy dupes):
     Same data, but only armor and weapons. The character you are logged in as is read live from the game, so gear
     you just picked up is included before findAll has saved it. Lists gear on 2+ characters, then gear with several
     copies on one character. Full list goes to tidy_gearcheck.txt.
+
+Home-bag mode (//tidy home on):
+    Instead of pulling split stacks into Inventory, //tidy works inside the storage bags and never touches Inventory:
+      1. every selected bag is sorted first, so stacks that can merge inside one bag do;
+      2. for each stackable item that still has 2+ unfull stacks across the selected bags, the bag holding the
+         largest total of that item becomes its "home" (ties: the bag that already has an unfull stack of it, then
+         the lower bag id), and the unfull stacks in the other bags are moved straight into the home bag
+         (windower.ffxi.move_item, bag to bag);
+      3. the home bags are sorted again so the moved items merge.
+    A move that needs a new slot is skipped if the home bag has none free. Excluded bags (//tidy xbag) are left
+    out, so they are neither a source nor a home. Mog House bags are only used inside the Mog House.
+    //tidy home off goes back to the original behaviour. //tidy dry shows the plan in either mode.
 
 Sorting (//tidy sort):
     Asks the game to stack and sort each selected bag (windower.ffxi.stack_items), the same as the Sort button
@@ -89,7 +102,7 @@ On-screen box (//tidy box):
 
 _addon.name     = 'Tidy'
 _addon.author   = 'Aryden of Bismarck'
-_addon.version  = '0.8.1'
+_addon.version  = '0.9.0'
 _addon.commands = {'tidy'}
 
 local res    = require('resources')
@@ -184,6 +197,7 @@ local defaults = {
     exclude_bags = '',   -- comma separated bag names Tidy never touches
     auto = 'off',        -- auto sort: 'off', 'mog' (Mog House bags only) or 'all'
     sort_key = '',       -- Windower key bound to //tidy sort ('' = none)
+    home = false,        -- home-bag mode for //tidy: sort first, then merge split stacks into the bag holding the most
 }
 local settings = config.load(defaults)
 
@@ -564,6 +578,20 @@ local function execute(moves)
     return stats
 end
 
+-- Sorts one bag through the game. Returns true, slots_before, slots_after or false, reason.
+local function sort_bag(b)
+    local before = scan(b)
+    if not before then return false, 'unavailable' end
+    local ok, e = pcall(windower.ffxi.stack_items, b.id)
+    if not ok then
+        dlog('stack_items failed for ' .. b.name .. ': ' .. tostring(e))
+        return false, 'the game refused it'
+    end
+    coroutine.sleep(MOVE_DELAY + 0.6)
+    local after = scan(b)
+    return true, before.count, after and after.count or before.count
+end
+
 local function print_dry_run(plan)
     if #plan.moves == 0 then
         say('Nothing to consolidate.')
@@ -577,7 +605,217 @@ local function print_dry_run(plan)
     end
 end
 
+
+------------------------------------------------------------------------
+-- Home-bag mode (//tidy home)
+------------------------------------------------------------------------
+local function home_enabled() return truthy(settings.home) end
+
+-- Plans merges between the selected bags (Inventory is never part of it).
+-- Returns {moves = {...}, skipped_bags = {...}}.
+local function build_home_plan(sources)
+    local mog = in_mog_house()
+    local skipped_bags, holders = {}, {}
+    for _, b in ipairs(sources) do
+        if b ~= INV then
+            if b.mog and mog == false then
+                skipped_bags[b.name] = 'only reachable in the Mog House'
+            else
+                local sc = scan(b)
+                if not sc then
+                    skipped_bags[b.name] = 'unavailable (locked or unreadable)'
+                else
+                    for _, sl in ipairs(sc.slots) do
+                        if sl.stack > 1 and sl.status == 0 then
+                            local h = holders[sl.id]
+                            if not h then h = {name = sl.name, bags = {}, partials = 0}; holders[sl.id] = h end
+                            local e = h.bags[b.name]
+                            if not e then e = {bag = b, total = 0, parts = {}}; h.bags[b.name] = e end
+                            e.total = e.total + sl.count
+                            if sl.count < sl.stack then
+                                e.parts[#e.parts + 1] = sl
+                                h.partials = h.partials + 1
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local moves = {}
+    for id, h in pairs(holders) do
+        if h.partials >= 2 then
+            local list = {}
+            for _, e in pairs(h.bags) do list[#list + 1] = e end
+            table.sort(list, function(x, y)
+                if x.total ~= y.total then return x.total > y.total end
+                if (#x.parts > 0) ~= (#y.parts > 0) then return #x.parts > 0 end
+                return x.bag.id < y.bag.id
+            end)
+            local home = list[1]
+            for i = 2, #list do
+                for _, sl in ipairs(list[i].parts) do
+                    moves[#moves + 1] = {bag = sl.bag, slot = sl.slot, id = id, name = h.name,
+                                         count = sl.count, home = home.bag, stack = sl.stack}
+                end
+            end
+        end
+    end
+    table.sort(moves, function(x, y)
+        if x.name ~= y.name then return x.name < y.name end
+        if x.home.id ~= y.home.id then return x.home.id < y.home.id end
+        if x.bag.id ~= y.bag.id then return x.bag.id < y.bag.id end
+        return x.slot < y.slot
+    end)
+    return {moves = moves, skipped_bags = skipped_bags}
+end
+
+-- Free slots in a bag and the room left in its unfull stacks of `id`.
+local function bag_space(bag, id)
+    local sc = scan(bag)
+    if not sc then return nil end
+    local room = 0
+    for _, sl in ipairs(sc.slots) do
+        if sl.id == id and sl.count < sl.stack then room = room + (sl.stack - sl.count) end
+    end
+    return sc.max - sc.count, room
+end
+
+local function execute_home(moves)
+    local stats = {moved = 0, stacks = 0, failed = 0, nospace = {}, abandoned = {}, homes = {}}
+    local fails = {}
+    for _, m in ipairs(moves) do
+        if stop_requested then break end
+        if (fails[m.bag.name] or 0) < MAX_BAG_FAILS then
+            local cur = current_slot(m.bag, m.slot)
+            if not cur or cur.id ~= m.id then
+                dlog(('%s slot %d changed since planning, skipping'):format(m.bag.name, m.slot))
+            else
+                local free, room = bag_space(m.home, m.id)
+                if not free then
+                    dlog('Cannot read ' .. m.home.name .. ', skipping move.')
+                elseif room < cur.count and free < 1 then
+                    local key = ('%s -> %s'):format(m.name, m.home.name)
+                    stats.nospace[key] = (stats.nospace[key] or 0) + cur.count
+                    dlog(('NO SPACE in %s for %s x%d from %s'):format(m.home.name, m.name, cur.count, m.bag.name))
+                else
+                    dlog(('HOME MOVE: %s x%d %s slot %d -> %s (free=%d room=%d)')
+                        :format(m.name, cur.count, m.bag.name, m.slot, m.home.name, free, room))
+                    windower.ffxi.move_item(m.bag.id, m.home.id, m.slot, cur.count)
+                    local waited, confirmed = 0, false
+                    while waited < VERIFY_TIMEOUT do
+                        coroutine.sleep(0.25)
+                        waited = waited + 0.25
+                        local now = current_slot(m.bag, m.slot)
+                        if not now or now.id ~= m.id or now.count < cur.count then
+                            confirmed = true
+                            local left = (now and now.id == m.id) and now.count or 0
+                            stats.moved = stats.moved + (cur.count - left)
+                            stats.stacks = stats.stacks + 1
+                            stats.homes[m.home.name] = m.home
+                            break
+                        end
+                    end
+                    if not confirmed then
+                        stats.failed = stats.failed + 1
+                        fails[m.bag.name] = (fails[m.bag.name] or 0) + 1
+                        if fails[m.bag.name] >= MAX_BAG_FAILS then
+                            stats.abandoned[#stats.abandoned + 1] = m.bag.name
+                        end
+                    end
+                    coroutine.sleep(MOVE_DELAY)
+                end
+            end
+        end
+    end
+    return stats
+end
+
+local function print_home_dry_run(plan)
+    if #plan.moves == 0 then
+        say('Nothing to merge between bags.')
+        return
+    end
+    say(('Dry run (home-bag mode): %d stack(s) would move. Bags are sorted first, so fewer moves may be needed.')
+        :format(#plan.moves))
+    for _, m in ipairs(plan.moves) do
+        say(('  %s x%d  %s  ->  %s (home)'):format(m.name, m.count, m.bag.name, m.home.name))
+    end
+end
+
+local function run_home(sources, dry)
+    if running then say('Already running. //tidy stop to abort.') return end
+    if not windower.ffxi.get_player() then say('Not logged in.') return end
+    if not dry and type(windower.ffxi.move_item) ~= 'function' then
+        say('This Windower build has no move_item (bag to bag moves). Update Windower, or //tidy home off.')
+        return
+    end
+    if not dry and type(windower.ffxi.stack_items) ~= 'function' then
+        say('This Windower build has no stack_items. Update Windower, or //tidy home off.')
+        return
+    end
+    running, stop_requested = true, false
+    coroutine.schedule(function()
+        local function body()
+            if not dry then
+                say('Home-bag mode: sorting the selected bags first...')
+                local mog = in_mog_house()
+                for _, b in ipairs(sources) do
+                    if stop_requested then return end
+                    if b ~= INV and not (b.mog and mog == false) then sort_bag(b) end
+                end
+            end
+            local plan = build_home_plan(sources)
+            report_skipped_bags(plan.skipped_bags)
+            if dry then print_home_dry_run(plan) return end
+            if #plan.moves == 0 then
+                say('Nothing to merge between bags.')
+                return
+            end
+            say(('Merging %d stack(s) into their home bags (Inventory is not touched)...'):format(#plan.moves))
+            local stats = execute_home(plan.moves)
+            -- let the game merge what was moved
+            for _, home in pairs(stats.homes) do
+                if stop_requested then break end
+                sort_bag(home)
+            end
+            say(('Done%s. Moved %d item(s) across %d stack(s).')
+                :format(stop_requested and ' (stopped)' or '', stats.moved, stats.stacks))
+            for key, qty in pairs(stats.nospace) do
+                say(('  Skipped, no free slot: %s x%d'):format(key, qty))
+            end
+            if stats.failed > 0 then
+                say(('  %d move(s) were not confirmed by the server.'):format(stats.failed))
+            end
+            for _, name in ipairs(stats.abandoned) do
+                say(('  Gave up on %s (moves not confirmed).'):format(name))
+            end
+        end
+        body()
+        note_own_sort()
+        running, stop_requested = false, false
+    end, 0)
+end
+
+local function run_home_toggle(args)
+    local sub = args[1] and args[1]:lower() or ''
+    if sub == 'on' or sub == 'off' then
+        settings.home = (sub == 'on')
+        save_settings()
+    elseif sub ~= '' then
+        say('Use //tidy home on | off')
+        return
+    end
+    if home_enabled() then
+        say('Home-bag mode: ON. //tidy sorts the bags, then merges split stacks into the bag that holds the most of each item. Inventory is not touched.')
+    else
+        say('Home-bag mode: OFF. //tidy pulls split stacks into Inventory. //tidy home on to switch.')
+    end
+end
+
 local function run(sources, dry)
+    if home_enabled() then run_home(sources, dry) return end
     if running then say('Already running. //tidy stop to abort.') return end
     if not windower.ffxi.get_player() then say('Not logged in.') return end
 
@@ -1234,20 +1472,6 @@ local function sort_sources(text)
     return out
 end
 
--- Sorts one bag through the game. Returns true, slots_before, slots_after or false, reason.
-local function sort_bag(b)
-    local before = scan(b)
-    if not before then return false, 'unavailable' end
-    local ok, e = pcall(windower.ffxi.stack_items, b.id)
-    if not ok then
-        dlog('stack_items failed for ' .. b.name .. ': ' .. tostring(e))
-        return false, 'the game refused it'
-    end
-    coroutine.sleep(MOVE_DELAY + 0.6)
-    local after = scan(b)
-    return true, before.count, after and after.count or before.count
-end
-
 local function run_sort(args)
     if running then say('Already running. //tidy stop to abort.') return end
     if not windower.ffxi.get_player() then say('Not logged in.') return end
@@ -1478,6 +1702,7 @@ local function show_help()
     say('//tidy dupes [gear|stackable] [name]   items held by 2+ characters (reads findAll data)')
     say('//tidy gearcheck [here] [name]   gear on 2+ characters or in several copies ("here" = only gear you carry)')
     say('//tidy exclude [remove|clear] <item name>   hide items from dupes / gearcheck / the box')
+    say('//tidy home [on|off]   home-bag mode: sort, then merge split stacks into the bag holding the most (Inventory untouched)')
     say('//tidy sort [dry] [bags]   have the game stack/sort the bags (default: all bags, Inventory included)')
     say('//tidy auto [off|mog|all]   re-sort a bag 1 s after items stop moving in it (mog = Mog House bags only)')
     say('//tidy sortkey <key|off>   bind a key to //tidy sort (e.g. !s = Alt+S)')
@@ -1508,6 +1733,8 @@ windower.register_event('addon command', function(cmd, ...)
         run_sort(args)
     elseif cmd == 'auto' then
         run_auto(args)
+    elseif cmd == 'home' then
+        run_home_toggle(args)
     elseif cmd == 'sortkey' then
         run_sortkey(args)
     elseif cmd == 'xbag' or cmd == 'bagexclude' or cmd == 'xbags' then

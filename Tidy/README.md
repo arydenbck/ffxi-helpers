@@ -18,6 +18,7 @@ Inventory housekeeping for Windower 4.
 | `//tidy stop` | Abort a run in progress |
 | `//tidy dupes [gear\|stackable] [name]` | Items held by 2+ characters |
 | `//tidy gearcheck [here] [name]` | Armor/weapons on 2+ characters, or in several copies on one (`here` = only gear the current character carries) |
+| `//tidy home [on\|off]` | Home-bag mode for `//tidy` (off by default). Instead of pulling split stacks into Inventory, Tidy sorts each bag first, then moves the unfull stacks of an item into the bag that holds the most of it, then sorts those bags again. Inventory is never touched, so a full Inventory can't stop it. Bags on the `xbag` list are left out. `//tidy dry` shows the plan |
 | `//tidy sort [dry] [bags]` | Has the game stack and sort each bag (like the Sort button in the item menu). Default: every bag that isn't excluded, Inventory included. Mog House bags only inside the Mog House. Reports slots freed per bag |
 | `//tidy auto [off\|mog\|all]` | Re-sorts a bag about 1 s after items stop moving in it. `mog` = the storage bags (safe, safe2, storage, locker, satchel, sack, case), `all` = any bag, wardrobes and Inventory included. Off by default; excluded bags are never touched. Saved for all characters |
 | `//tidy sortkey <key\|off>` | Binds a key to `//tidy sort` (Windower key syntax: `^` Ctrl, `!` Alt, `@` Win, `~` Shift; e.g. `//tidy sortkey !s`) |
