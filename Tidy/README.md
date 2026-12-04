@@ -19,7 +19,7 @@ Inventory housekeeping for Windower 4.
 | `//tidy dupes [gear\|stackable] [name]` | Items held by 2+ characters |
 | `//tidy gearcheck [here] [name]` | Armor/weapons on 2+ characters, or in several copies on one (`here` = only gear the current character carries) |
 | `//tidy sort [dry] [bags]` | Has the game stack and sort each bag (like the Sort button in the item menu). Default: every bag that isn't excluded, Inventory included. Mog House bags only inside the Mog House. Reports slots freed per bag |
-| `//tidy auto [off\|mog\|all]` | Re-sorts a bag about 1 s after items stop moving in it. `mog` = Mog House bags only (safe, safe2, storage, locker), `all` = any bag. Off by default; excluded bags are never touched. Saved for all characters |
+| `//tidy auto [off\|mog\|all]` | Re-sorts a bag about 1 s after items stop moving in it. `mog` = the storage bags (safe, safe2, storage, locker, satchel, sack, case), `all` = any bag, wardrobes and Inventory included. Off by default; excluded bags are never touched. Saved for all characters |
 | `//tidy sortkey <key\|off>` | Binds a key to `//tidy sort` (Windower key syntax: `^` Ctrl, `!` Alt, `@` Win, `~` Shift; e.g. `//tidy sortkey !s`) |
 | `//tidy xbag [remove\|clear] <bags>` | Never touch these bags (comma separated; no argument lists them). Skipped by `//tidy`, `all` and `wardrobes`; naming a bag outright still works. Saved for all characters |
 | `//tidy exclude <item name>` | Hide an item from the reports and box (`remove <name>`, `clear`, or no argument to list) |

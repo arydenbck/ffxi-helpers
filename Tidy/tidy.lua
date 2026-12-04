@@ -21,7 +21,7 @@ Usage (in game):
                                 on-screen, paginated report box (see below)
     //tidy sort [bags]          have the game stack/sort the bags (default: all bags, Inventory included)
     //tidy sort dry [bags]      show which bags would be sorted
-    //tidy auto [off|mog|all]   re-sort a bag about 1 s after items stop moving in it (mog = Mog House bags only)
+    //tidy auto [off|mog|all]   re-sort a bag about 1 s after items stop moving in it (mog = storage bags, see below)
     //tidy sortkey <key|off>    bind a key to //tidy sort (Windower key syntax, e.g. !s = Alt+S)
     //tidy xbag <bags>          never touch these bags (comma separated; saved in settings.xml)
     //tidy xbag                 list the excluded bags
@@ -62,8 +62,8 @@ Sorting (//tidy sort):
 
 Auto sort (//tidy auto):
     Watches the game's item packets. When items move in or out of a bag, Tidy waits until nothing has changed
-    in it for AUTO_SORT_DELAY (1 s), then sorts that bag. Modes: off (default), mog (Mog House bags only:
-    safe, safe2, storage, locker), all (any bag). Excluded bags (//tidy xbag) are never auto-sorted. Tidy ignores
+    in it for AUTO_SORT_DELAY (1 s), then sorts that bag. Modes: off (default), mog (the storage bags: safe, safe2,
+    storage, locker, satchel, sack, case), all (any bag, wardrobes and Inventory included). Excluded bags (//tidy xbag) are never auto-sorted. Tidy ignores
     the item packets caused by its own sorting and by //tidy consolidation, so it cannot loop. A chat line is only
     printed when a sort actually freed slots. The mode is saved for all characters.
     //tidy sortkey <key> binds a key to //tidy sort (Windower key syntax: ^ = Ctrl, ! = Alt, @ = Win, ~ = Shift).
@@ -89,7 +89,7 @@ On-screen box (//tidy box):
 
 _addon.name     = 'Tidy'
 _addon.author   = 'Aryden of Bismarck'
-_addon.version  = '0.8.0'
+_addon.version  = '0.8.1'
 _addon.commands = {'tidy'}
 
 local res    = require('resources')
@@ -1316,6 +1316,10 @@ end
 local BAG_BY_ID = {}
 for _, b in ipairs(BAGS) do BAG_BY_ID[b.id] = b end
 
+-- Bags covered by //tidy auto mog: the Mog House bags plus the portable satchel / sack / case.
+local AUTO_MOG_EXTRA = {satchel = true, sack = true, case = true}
+local function in_auto_mog(b) return b.mog or AUTO_MOG_EXTRA[b.name] or false end
+
 local auto_pending = {}     -- bag id -> true
 local auto_last    = 0      -- os.clock() of the last relevant item change
 local auto_waiting = false  -- a waiter coroutine is scheduled
@@ -1365,7 +1369,7 @@ windower.register_event('incoming chunk', function(id, data)
     local ok, p = pcall(packets.parse, 'incoming', data)
     local b = ok and p and BAG_BY_ID[p.Bag]
     if not b then return end
-    if auto_mode() == 'mog' and not b.mog then return end
+    if auto_mode() == 'mog' and not in_auto_mog(b) then return end
     auto_pending[b.id] = true
     auto_last = os.clock()
     auto_wait()
@@ -1387,7 +1391,7 @@ local function run_auto(args)
         say('Auto sort: OFF.')
     else
         say(('Auto sort: %s. A bag is sorted %.1f s after items stop moving in it%s.')
-            :format(m:upper(), AUTO_SORT_DELAY, m == 'mog' and ' (Mog House bags only)' or ''))
+            :format(m:upper(), AUTO_SORT_DELAY, m == 'mog' and ' (safe, safe2, storage, locker, satchel, sack, case)' or ''))
     end
 end
 
