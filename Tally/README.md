@@ -1,4 +1,4 @@
-# Tally (version 0.6.0)
+# Tally (version 0.6.4)
 
 Live combat parser for Windower 4 (FFXI). It tracks you, your party and alliance (pets and trusts included) automatically from load: damage dealt, damage taken, healing, accuracy, multi-attack rates, weapon skills, magic bursts and skillchains, shown on a compact bar panel with a hover tooltip, a settings window, and reports you can post to chat or save to a file.
 
@@ -8,7 +8,7 @@ Status: the parser maths and every screen are checked against a stub test harnes
 
 ## The panel
 - **Header line:** gear, title, fight clock, and party DPS (right-aligned, yellow).
-- **One line per player:** rank, name, DPS and % of the total. Behind each line is a translucent bar. Its width is that player's share of the top player's damage, and its colour is fixed per player (a stable colour from the name; pets are green-grey, trusts are lilac). Your own name is yellow (`//tt mark none` turns that off).
+- **One line per player:** rank, name, DPS and % of the total. Behind each line is a translucent bar. Its width is that player's share of the top player's damage, and its colour is the player's job colour, or a name-based colour when the job is not known (trusts; pets are green-grey). Your own name is yellow (`//tt mark none` turns that off).
 - Nothing else is on the row until you ask for it (see Settings).
 
 ## Group by party
@@ -36,6 +36,9 @@ A report is a ranked list. You choose **where** it goes, **how many** players, a
 - `//tt report set channel <name>` / `set top <n>` / `set values <names>` change the saved choices.
 - `//tt report file [name] [csv]` writes the file of everyone (this was `save` before; `save` now makes a template). Also `//tt report values`, `//tt report cancel`, `//tt report help`.
 
+## Column help
+Hover a column title on the panel (the grey label line that appears when an extra column is on, including DPS and %) and a box under the panel explains it. In the settings window, hover any line of the column list and a box appears beside the window, level with that line. Each explanation gives the full name and what is counted, for example `Hit%  Hit rate` / `Swings that hit (crits included), melee and ranged together, out of all swings.` The text lives in `help.lua`, one entry per column.
+
 ## Hover tooltip
 Move the mouse over a row and a small box appears under the panel (above it when there is no room) with the player's name and job (for example `Aryden  DRK/NIN`) and every number we have for them: Total, DPS, %, then every column that has data (WSMax, WSavg, MBmax, SCmax, Hit%, Crit%, TTWS, Mel/WSk/Mag shares, Taken, Healed, and so on). It refreshes with the panel while you hover and disappears when the mouse leaves the row or you drag the panel. Nothing needs to be switched on for the tooltip.
 
@@ -48,10 +51,10 @@ Move the mouse over a row and a small box appears under the panel (above it when
 - Columns are all OFF by default. (Tally 0.5.0 had some on by default.)
 
 ## Commands
-`//tt accuracy|multi|taken|healing|mbsc|share|ttws [on|off]` | `//tt cols on|off <names|groups|all>` | `//tt cols default` | `//tt mark color|none` | `//tt config` (open/close settings) | `//tt icon image|text` | `//tt report ...` | `//tt group [on|off]` | `//tt size <6-32>` (text size, default 12, was 10 in 0.5.0) | `//tt alpha <0-255>` (background opacity, default 225; the tooltip is always at least 235) | `//tt top <n>` | `//tt gap <s>` | `//tt merge pets on|off` | `//tt pos <x> <y>` | `//tt show` | `//tt hide` | `//tt export [name] csv` | `//tt import <name>` | `//tt reset` | `//tt pause` | `//tt debug on|off` | `//tt help`
+`//tt accuracy|multi|taken|healing|mbsc|share|ttws [on|off]` | `//tt cols on|off <names|groups|all>` | `//tt cols default` | `//tt mark color|none` | `//tt config` (open/close settings) | `//tt icon image|text` | `//tt report ...` | `//tt group [on|off]` | `//tt size <6-32> [all]` (text size, default 12, was 10 in 0.5.0; `all` also rewrites the global default in settings.xml, clearing per-character differences) | `//tt alpha <0-255>` (background opacity, default 225; the tooltip is always at least 235) | `//tt top <n>` | `//tt gap <s>` | `//tt merge pets on|off` | `//tt pos <x> <y>` | `//tt show` | `//tt hide` | `//tt export [name] csv` | `//tt import <name>` | `//tt reset` | `//tt pause` | `//tt debug on|off` | `//tt help`
 
 ## Jobs
-Your own job is read from the game. Other players' jobs come from the party-member update packet (0x0DD), which the game sends when someone joins, zones or changes job. A party that was already formed before you loaded the addon may show no job (and a name-based bar colour) until its members next zone or change job. Bars take the job's colour once it is known; pets are green-grey and trusts lilac.
+Your own job is read from the game. Other players' jobs come from the party-member update packet (0x0DD), which the game sends when someone joins, zones or changes job. A party that was already formed before you loaded the addon may show no job (and a name-based bar colour) until its members next zone or change job. Bars take the job's colour once it is known; pets are green-grey. Anyone without a known job (trusts, or a member whose job has not been seen yet) gets a colour taken from the name, nudged so that two names do not share a colour while one of the 12 is free.
 
 ## Not done yet
 - Drag-to-reorder in the settings window: this build uses the `[^]` `[v]` arrows.

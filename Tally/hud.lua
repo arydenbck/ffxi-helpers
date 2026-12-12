@@ -118,7 +118,9 @@ function hud.move(x, y)
 end
 
 -- ---- row bars: one translucent image per row, sized from the text geometry ----
-local PAL = { {110,150,240}, {120,200,120}, {235,90,110}, {240,170,90}, {170,90,200}, {90,200,210}, {200,200,120}, {230,110,90} }
+local PAL = { {110,150,240}, {120,200,120}, {235,90,110}, {240,170,90}, {170,90,200}, {90,200,210}, {200,200,120}, {230,110,90},
+    {150,170,235}, {215,150,90}, {120,220,150}, {200,160,230} }
+local assigned, used = {}, {}      -- name -> palette index; palette index -> name (so two players do not share a colour while there is a free one)
 local JOB = { WAR = {230,110,90}, MNK = {215,150,90}, WHM = {235,235,235}, BLM = {110,150,240}, RDM = {235,90,110},
     THF = {120,200,120}, PLD = {240,215,120}, DRK = {170,90,200}, BST = {150,190,110}, BRD = {120,210,200},
     RNG = {200,170,110}, SAM = {230,150,80}, NIN = {150,120,190}, DRG = {110,130,220}, SMN = {120,220,150},
@@ -127,10 +129,19 @@ local JOB = { WAR = {230,110,90}, MNK = {215,150,90}, WHM = {235,235,235}, BLM =
 local function color_of(r, job)
     if job and JOB[job.main] then return JOB[job.main] end
     if r.kind == 'pet' then return { 120, 170, 140 } end
-    if r.kind == 'trust' then return { 150, 130, 190 } end
-    local h = 0
-    for i = 1, #(r.name or '') do h = (h * 31 + r.name:byte(i)) % 997 end
-    return PAL[h % #PAL + 1]
+    local nm = r.name or '?'
+    if not assigned[nm] then                 -- trusts and anyone without a known job: a colour from the name, nudged to a free one
+        local h = 0
+        for i = 1, #nm do h = (h * 31 + nm:byte(i)) % 997 end
+        local idx = h % #PAL + 1
+        for _ = 1, #PAL do
+            if not used[idx] then break end
+            idx = idx % #PAL + 1
+        end
+        assigned[nm] = idx
+        used[idx] = nm
+    end
+    return PAL[assigned[nm]]
 end
 hud.color_of = color_of
 
@@ -181,7 +192,7 @@ end
 -- Called every frame: keeps the background sized to the text (the engine can report a stale size for a frame).
 function hud.frame_tick()
     if frame and frame:fit() then hud.update_bars(); hud.update_icon() end
-    if tip and tip.visible then tip:fit() end
+    if tip and tip.visible and tip:fit() then hud.place_tip() end
 end
 
 -- ---- tooltip: every column for the player under the mouse ----
@@ -196,6 +207,8 @@ function hud.row_at(mx, my)
     return nil
 end
 
+local help = require('help')
+local label_info, hover_x, hover_y        -- the column-title line (set by build), and the last mouse position
 local TIP_COLS, TIP_W = 3, 15
 local function tip_text(rec, color, job)
     local title = (rec.name or '?') .. (job and ('  ' .. job.main .. (job.sub and ('/' .. job.sub) or '')) or '')
@@ -242,6 +255,11 @@ local function show_tip(i)
     if not (r and tip and r.rec) then hud.hide_tip(); return end
     tip_key, tip_row = r.key, i
     tip:update(tip_text(r.rec, r.color, r.job))
+    hud.place_tip()
+end
+
+-- Put the tooltip under the panel, or above it when there is no room.
+function hud.place_tip()
     local px, py, pw, ph = frame:rect()
     local _, _, tw, th = tip:rect()
     local x, y = px, py + ph + 8
@@ -251,12 +269,45 @@ local function show_tip(i)
     tip:show()
 end
 
--- Mouse moved to (mx, my): show, move or hide the tooltip.
+-- Which column title (a key such as 'hit' or 'dps') is under the point on the label line? nil if none.
+function hud.label_at(mx, my)
+    if not label_info then return nil end
+    local tx, ty, lineh, cw = metrics_of_text()
+    if not tx or not (settings and settings.visible) then return nil end
+    local fx, _, fw = frame:rect()
+    if mx < fx or mx > fx + fw then return nil end
+    if math.floor((my - ty) / lineh) + 1 ~= label_info.line then return nil end
+    local col = math.floor((mx - tx) / cw)
+    for _, c in ipairs(label_info.cols) do
+        if col >= c[2] and col <= c[3] then return c[1], c[4] end
+    end
+    return nil
+end
+
+local function show_help(key, header)
+    local text = help.render(key, header)
+    if not (tip and text) then hud.hide_tip(); return end
+    tip_key, tip_row = 'col:' .. key, nil
+    tip:update(text)
+    hud.place_tip()
+end
+
+-- Mouse moved to (mx, my): show, move or hide the tooltip (a player's numbers over a row, a column's meaning over its title).
 function hud.hover(mx, my)
+    hover_x, hover_y = mx, my
     local i = hud.row_at(mx, my)
-    if not i then if tip_key then hud.hide_tip() end return end
-    if rowrecs[i] and rowrecs[i].key == tip_key and tip and tip.visible then return end
-    show_tip(i)
+    if i then
+        if rowrecs[i] and rowrecs[i].key == tip_key and tip and tip.visible then return end
+        show_tip(i)
+        return
+    end
+    local key, header = hud.label_at(mx, my)
+    if key then
+        if tip_key == 'col:' .. key and tip and tip.visible then return end
+        show_help(key, header)
+        return
+    end
+    if tip_key then hud.hide_tip() end
 end
 
 -- ---- views: each returns title, head (without the name cell), and rows { key, name, cells } ----
@@ -268,8 +319,8 @@ local function damage_view(store, roster, now)
     end
     local hmap = {}
     for _, hr in ipairs(metrics.hand_rows(store.players(), settings.merge, roster.info)) do hmap[hr.key] = hr end
-    local head = { 'DPS', '%' }
-    for _, c in ipairs(on) do head[#head + 1] = c[2] end
+    local head, hkeys = { 'DPS', '%' }, { 'dps', 'pct' }
+    for _, c in ipairs(on) do head[#head + 1] = c[2]; hkeys[#hkeys + 1] = c[1] end
     local out = {}
     for _, r in ipairs(rows) do
         r.h = hmap[r.key]
@@ -277,7 +328,7 @@ local function damage_view(store, roster, now)
         for _, c in ipairs(on) do cells[#cells + 1] = c[4](r) end
         out[#out + 1] = { key = r.key, name = r.name, cells = cells, rec = r }
     end
-    return 'Damage', head, out
+    return 'Damage', head, out, hkeys
 end
 
 hud.views = { damage = damage_view }
@@ -287,7 +338,7 @@ local PARTY_NAMES = { [0] = 'Other', 'Party 1', 'Party 2', 'Party 3' }
 
 local function build(store, roster, now)
     local view = hud.views[settings.view] or damage_view
-    local title, vhead, rows = view(store, roster, now)
+    local title, vhead, rows, hkeys = view(store, roster, now)
     hud.name_prefix = 2
     local lead = string.rep(' ', hud.name_prefix)
     if settings.icon == 'text' then lead = '* ' end
@@ -368,6 +419,7 @@ local function build(store, roster, now)
     local head_right = (party_dps > 0) and (metrics.fmt_num(party_dps) .. '/s') or ''
     plain_w = math.max(plain_w, #head_left + 2 + #head_right, 30)
     local lines, recs = {}, {}
+    local label_cols
     lines[1] = head_left .. string.rep(' ', math.max(1, plain_w - #head_left - #head_right)) .. (head_right ~= '' and ('\\cs(255,230,120)' .. head_right .. '\\cr') or '')
     -- column labels, only when extra columns are switched on (rank/name/DPS/% are self-explanatory)
     if ncols > 2 and #entries > 0 then
@@ -376,6 +428,12 @@ local function build(store, roster, now)
         local l = string.rep(' ', rankw + 1 + 11 + 2) .. table.concat(labels, '  ')
         lines[#lines + 1] = '\\cs(160,170,190)' .. l .. '\\cr'
         if #l > plain_w then plain_w = #l end
+        label_cols = { line = #lines, cols = {} }
+        local x = rankw + 1 + 11 + 2
+        for j = 1, ncols do
+            label_cols.cols[j] = { hkeys and hkeys[j] or '', x, x + widths[j] - 1, vhead[j] }
+            x = x + widths[j] + 2
+        end
     end
     local max_party = 0
     for _, e in ipairs(entries) do if e.kind == 'party' and e.total > max_party then max_party = e.total end end
@@ -394,6 +452,7 @@ local function build(store, roster, now)
     end
     if nrows == 0 and #entries == 0 then lines[2] = '  no combat recorded yet' end
     self_line = nil
+    label_info = label_cols
     rowrecs = recs
     line_count = #lines
     hud.max_chars = plain_w
@@ -417,7 +476,10 @@ function hud.update(store, roster, now)
     hud.update_icon()
     if tip_key and tip and tip.visible then      -- keep an open tooltip current
         local i = tip_row
-        if rowrecs[i] and rowrecs[i].key == tip_key then show_tip(i) else hud.hide_tip() end
+        if not i then                                   -- a column's help text: only check it is still under the mouse
+            local key = hud.label_at(hover_x or -1, hover_y or -1)
+            if not (key and tip_key == 'col:' .. key) then hud.hide_tip() end
+        elseif rowrecs[i] and rowrecs[i].key == tip_key then show_tip(i) else hud.hide_tip() end
     end
 end
 

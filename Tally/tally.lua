@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.6.0'
+_addon.version  = '0.6.4'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -26,6 +26,7 @@ local defaults = {
     bar_dx = 0, bar_dy = 0,   -- nudge for the row highlight rectangle (pixels), see //tt barnudge
     bar_dh = 0,               -- height change for the row highlight (pixels), see //tt barsize
     ui_x = -1, ui_y = -1,     -- settings window position; -1 = not placed yet (opens left of the panel)
+    size_v3 = false,          -- false until the text size (and the <global> section of settings.xml) has been set to 12 once
     size_v2 = false,          -- false until the text size has been moved to the larger default once
     bg_v2 = false,            -- false until the background opacity has been moved to the solid default once
     bar_calibrated = false,   -- false until the nudge values have been reset once for the 0.5 panel layout
@@ -56,6 +57,17 @@ end
 if not settings.bg_v2 then settings.hud.bg.alpha = 225; settings.bg_v2 = true end
 -- text size: the first builds saved 10; move those to 12 once
 if not settings.size_v2 then settings.hud.text.size = 12; settings.size_v2 = true end
+-- The <global> section of settings.xml is what every character starts from, and an older install left size 10 there.
+-- Rewriting it ('all') also drops per-character differences, so only do that when the file has no character sections.
+if not settings.size_v3 then
+    settings.hud.text.size = 12; settings.size_v3 = true
+    local others = require('cfgutil').has_character_sections(windower.addon_path .. 'data/settings.xml')
+    if others == false then config.save(settings, 'all')
+    else
+        config.save(settings)
+        if others then windower.add_to_chat(207, '[Tally] text size set to 12 for this character. To make 12 the global default for every character, run //tt size 12 all') end
+    end
+end
 store.gap = settings.gap
 hud.init(settings, function() end)
 hud.screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end
@@ -110,6 +122,7 @@ ui.init(settings, {
     refresh = function() store.mark_dirty(); hud.force() end,
     save = function() config.save(settings); windower.add_to_chat(207, '[Tally] settings saved') end,
     screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
+    screen_width = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_x_res end,
 })
 store.mark_dirty()   -- draw the empty panel on the first frame
 
@@ -265,6 +278,7 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
         if drag then hud.move(x - drag.dx, y - drag.dy); return true end
         if ui.drag(x, y) then return true end
         hud.hover(x, y)
+        ui.hover(x, y)
         return
     end
     local over = settings.visible and (hud.contains(x, y) or ui.contains(x, y))
@@ -333,7 +347,7 @@ local function help()
     say('//tt barnudge <dx> <dy>   move the bar highlight (pixels)   //tt barsize <dh>   make it taller or shorter')
     say('//tt report [channel] [n] [values]   post a ranked report to chat;  //tt report save <name> / <name> <where>: templates;  //tt report help')
     say('//tt group [on|off]        list players under their party, with party totals (now %s)', settings.group and 'on' or 'off')
-    say('//tt size <6-32>           text size (now %d)', settings.hud.text.size or 12)
+    say('//tt size <6-32> [all]     text size (now %d); all = also the global default for every character', settings.hud.text.size or 12)
     say('//tt alpha <0-255>         background opacity (now %d)', settings.hud.bg.alpha or 225)
     say('//tt cols on|off <names>   //tt pos <x> <y>   //tt show   //tt hide')
     say('//tt export [name] csv   //tt import <name>   (full-precision test data)')
@@ -489,8 +503,9 @@ windower.register_event('addon command', function(cmd, ...)
     elseif cmd == 'size' or cmd == 'textsize' then
         local n = tonumber(args[1])
         if n and n >= 6 and n <= 32 then
-            n = math.floor(n); settings.hud.text.size = n; hud.set_size(n); ui.set_size(n); config.save(settings)
-            say('text size %d', n)
+            n = math.floor(n); settings.hud.text.size = n; hud.set_size(n); ui.set_size(n)
+            if (args[2] or ''):lower() == 'all' then config.save(settings, 'all'); say('text size %d (global default; per-character differences cleared)', n)
+            else config.save(settings); say('text size %d', n) end
         else say('//tt size <6-32>   text size (now %d)', settings.hud.text.size or 12) end
     elseif cmd == 'alpha' or cmd == 'opacity' then
         local n = tonumber(args[1])

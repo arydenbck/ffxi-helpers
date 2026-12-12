@@ -87,7 +87,15 @@ end
 -- Jobs: the game's party list does not carry them, so they come from the party member packet (0x0DD) and, for
 -- you, from your own player data. Kept apart from `members`, which is rebuilt on every refresh.
 local jobs = {}   -- id -> { main = 'DRK', sub = 'NIN' }
+-- The game's packet parser gives full job names ("Warrior"); the panel uses the three-letter ones.
+local ABBR = { Warrior = 'WAR', Monk = 'MNK', ['White Mage'] = 'WHM', ['Black Mage'] = 'BLM', ['Red Mage'] = 'RDM', Thief = 'THF',
+    Paladin = 'PLD', ['Dark Knight'] = 'DRK', Beastmaster = 'BST', Bard = 'BRD', Ranger = 'RNG', Samurai = 'SAM', Ninja = 'NIN',
+    Dragoon = 'DRG', Summoner = 'SMN', ['Blue Mage'] = 'BLU', Corsair = 'COR', Puppetmaster = 'PUP', Dancer = 'DNC',
+    Scholar = 'SCH', Geomancer = 'GEO', ['Rune Fighter'] = 'RUN' }
+roster.job_abbr = function(v) return v and (ABBR[v] or v) or nil end
+
 function roster.set_job(id, main, sub)
+    main, sub = roster.job_abbr(main), roster.job_abbr(sub)
     if not id or not main or main == '' or main == 'NON' then return end
     local sub2 = (sub and sub ~= '' and sub ~= 'NON') and sub or nil
     local cur = jobs[id]

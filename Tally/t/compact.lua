@@ -104,6 +104,20 @@ eq(bars[1].r, 170, 'DRK bar colour (red)'); eq(bars[1].g, 90, 'DRK bar colour (g
 px, py = hud.panel_rect(); hud.hover(px + 40, py + PAD + 1.5 * LH)
 eq(plain(lines_of(boxes[2].text)[1]), 'Aryden  DRK/NIN', 'tooltip title carries main/sub job'); hud.hide_tip()
 roster.set_job(1, 'NON'); eq(roster.job_of(1).main, 'DRK', 'NON does not erase a known job')
+-- full job names from the packet parser become the three-letter ones; trusts get different colours
+roster.set_job(77, 'Warrior', 'Ninja'); eq(roster.job_of(77).main, 'WAR', 'full job name becomes WAR'); eq(roster.job_of(77).sub, 'NIN', 'sub job too')
+roster.set_job(77, 'WAR', 'NIN'); eq(roster.set_job(77, 'Warrior', 'Ninja'), false, 'same job given as full names is not a change')
+do
+  local seen, n = {}, 0
+  for _, nm in ipairs({ 'Kupipi', 'Ulmia', 'Shantotto', 'Koru-Moru', 'Joachim', 'Ygnas', 'Lilisette' }) do
+    local c = hud.color_of({ name = nm, kind = 'trust' }, nil); local k = c[1] .. ',' .. c[2] .. ',' .. c[3]
+    if not seen[k] then n = n + 1 end; seen[k] = true
+  end
+  eq(n, 7, 'seven trusts get seven different colours')
+  local a, b = hud.color_of({ name = 'Kupipi', kind = 'trust' }), hud.color_of({ name = 'Kupipi', kind = 'trust' })
+  eq(a[1] == b[1] and a[2] == b[2], true, 'a name keeps its colour')
+  local w = hud.color_of({ name = 'X', kind = 'pc' }, { main = 'WAR' }); eq(w[1], 230, 'WAR colour used when the job is known')
+end
 
 -- ---- extra columns: off by default, a label line appears when one is switched on
 eq(metrics.col_on({}, metrics.columns[1]), false, 'no extra column is on by default')
@@ -114,6 +128,20 @@ eq(plain(L[3]):find('^1 ') ~= nil, true, 'rows start after the label line')
 bars = {}; for _, o in ipairs(imgs) do if o.al == 120 then bars[#bars + 1] = o end end
 px, py = hud.panel_rect(); eq(bars[1].y, py + PAD + 2 * LH + 1, 'bars shift down one line for the label line')
 hud.hover(px + 40, py + PAD + 2.5 * LH); eq(boxes[2].shown, true, 'hover still lands on row 1 with the label line')
+-- hovering a column title on the label line explains the column
+do
+  local lx = function(col) return px + PAD + (col + 0.5) * CW end
+  local ly = py + PAD + 1.5 * LH
+  local c0 = plain(L[2]):find('TTWS', 1, true) - 1
+  hud.hover(lx(c0 + 1), ly)
+  eq(boxes[2].shown, true, 'help tooltip shows over a column title')
+  eq(boxes[2].text:find('Time to weaponskill', 1, true) ~= nil, true, 'TTWS help text')
+  local d0 = plain(L[2]):find('DPS', 1, true) - 1
+  hud.hover(lx(d0), ly); eq(boxes[2].text:find('Damage per second', 1, true) ~= nil, true, 'DPS help text')
+  hud.hover(lx(1), ly); eq(boxes[2].shown, false, 'no help over the rank/name area of the label line')
+  hud.hover(lx(c0), py + PAD + 0.5 * LH); eq(boxes[2].shown, false, 'no help on the header line')
+  hud.hover(lx(c0), ly); eq(boxes[2].shown, true, 'shows again'); hud.hide_tip()
+end
 hud.hide_tip(); s.cols = {}; store.mark_dirty(); hud.force(); hud.update(store, roster, 102)
 
 -- chip labels have the same padding in both columns (one space inside the block's left edge)
@@ -165,6 +193,20 @@ for i, l in ipairs(ui.layout(s, 1)) do eq(#l, ui.W, 'window line ' .. i .. ' wid
 -- column row toggles one column onto the row
 local row1 = find_line('Melee'); eq(click(row1, 3), true, 'row click'); eq(s.cols.melee, true, 'Melee now on the row'); click(row1, 3)
 -- ---- Report tab
+-- hovering a column in the settings list explains it
+do
+  local n0 = #boxes
+  local r = find_line('Melee'); local x, y = cell(r, 3)
+  ui.hover(x, y)
+  local hb = boxes[#boxes]
+  eq(#boxes > n0 - 1 and hb ~= win and hb.shown, true, 'column help box shows over a settings row')
+  eq(hb.text:find('Melee damage', 1, true) ~= nil, true, 'help text names the column')
+  eq(hb.sz, 12, 'column help box is text size 12'); ui.tick(); eq(hb.shown, true, 'still shown after a frame tick')
+  do local hx, hy = hb:pos(); local wx, wy = win:pos(); eq(hy, wy + (r - 1) * LH, 'help box level with the hovered line') end
+  local gx, gy = cell(find_line('Column groups'), 3); ui.hover(gx, gy); eq(hb.shown, false, 'no help over a label line')
+  ui.hover(x, y); eq(hb.shown, true, 'shows again'); ui.hover(x, y - 400); eq(hb.shown, false, 'hides away from the window')
+  ui.hover(x, y); ui.click(x, y); eq(hb.shown, false, 'a click hides it'); click(r, 3)
+end
 local rt = find_line('Report'); eq(click(rt, 16), true, 'Report tab click')
 WL = lines_of(win.text); eq(find_line('Send to') ~= nil, true, 'Report tab shows Send to'); eq(find_line('Ranked by: DPS') ~= nil, true, 'ranked by DPS to start')
 eq(ui.tab(), 'report', 'on the report tab'); eq(find_line('Group by party'), nil, 'column settings are gone from this tab')

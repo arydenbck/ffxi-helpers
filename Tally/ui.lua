@@ -6,12 +6,16 @@ local ui = {}
 local Frame = require('frame')
 local metrics = require('metrics')
 local report = require('report')
+local help = require('help')
 
 local W = 30            -- characters per line, borders included
 local CONTENT = 26      -- characters between the borders
 local PER_PAGE = 10
 ui.GAP = 10         -- pixels between the window's right edge and the panel's left edge
 local frame, settings, hooks
+local hframe, hkey        -- the column help tooltip and the column it is showing
+local hline, hlineh      -- the settings line it is level with, and the line height
+local place_help
 local page = 1
 local pending = false     -- opened with no saved position and not yet placed
 local drag               -- { dx, dy } while the window is being dragged
@@ -208,8 +212,8 @@ end
 
 function ui.is_open() return is_open end
 function ui.refresh() if frame and is_open then redraw() end end
-function ui.set_alpha(a) if frame then frame:set_alpha(a) end end
-function ui.set_size(n) if frame then frame:set_size(n); redraw() end end
+function ui.set_alpha(a) if frame then frame:set_alpha(a) end if hframe then hframe:set_alpha(math.min(255, math.max(a, 235))) end end
+function ui.set_size(n) if hframe then hframe:set_size(n) end if frame then frame:set_size(n); redraw() end end
 function ui.contains(mx, my) return is_open and not pending and frame ~= nil and frame:contains(mx, my) end
 
 function ui.open()
@@ -258,6 +262,7 @@ end
 
 function ui.close()
     is_open = false; drag = nil; pending = false
+    ui.hide_help()
     if frame then frame:hide() end
     ui.hide_decor()
 end
@@ -268,12 +273,14 @@ function ui.destroy()
     for _, sh in ipairs(shapes) do sh:destroy() end
     shapes = {}
     if frame then frame:destroy(); frame = nil end
+    if hframe then hframe:destroy(); hframe = nil end
     is_open = false
 end
 
 -- The window is its own box: it does not follow the panel. Per frame it only keeps its background sized to its text
 -- (and does the one-time default placement).
 function ui.tick()
+    if hframe and hframe.visible and hframe:fit() then place_help() end     -- the engine reports a text's size a frame late
     if not (frame and is_open) then return end
     if pending then
         if default_place() then pending = false end
@@ -382,9 +389,66 @@ function ui.hit(mx, my)
     return nil
 end
 
+-- ---- column help: hover a column in the list to see what it means ----
+function ui.hide_help()
+    hkey = nil
+    if hframe then hframe:hide() end
+end
+
+-- The column whose line is under (mx, my), as key and header; nil elsewhere in the window.
+local function column_at(mx, my)
+    if not is_open or pending or not frame or not frame:contains(mx, my) then return nil end
+    frame:fit()
+    if frame.w <= 0 or frame.h <= 0 or #lines == 0 then return nil end
+    local _, ty = frame:origin()
+    local lineh = frame.h / #lines
+    local line = math.floor((my - ty) / lineh) + 1
+    for _, z in ipairs(zones[line] or {}) do
+        if z[3] == 'toggle' and help.entries[z[4]] then
+            for _, c in ipairs(metrics.columns) do if c[1] == z[4] then return z[4], c[2], line, lineh end end
+        end
+    end
+    return nil
+end
+
+-- Beside the window, level with the hovered line (hline); called again whenever the box's measured size changes.
+function place_help()
+    if not (hframe and frame and hline) then return end
+    local fx, fy, fw = frame:rect()
+    local _, _, hw, hh = hframe:rect()
+    local x = fx + fw + 8
+    local sw = hooks.screen_width and hooks.screen_width()
+    if sw and x + hw > sw - 4 then x = math.max(4, fx - hw - 8) end        -- no room on the right: to the left
+    local y = fy + (hline - 1) * hlineh
+    local sh = hooks.screen_height and hooks.screen_height()
+    if sh and y + hh > sh - 4 then y = math.max(4, sh - hh - 4) end
+    hframe:move(x, y)
+end
+
+-- Mouse moved to (mx, my). Shows the help box beside the window, level with the hovered column.
+function ui.hover(mx, my)
+    local key, header, line, lineh = column_at(mx, my)
+    if not key then ui.hide_help(); return end
+    if hkey == key and hframe and hframe.visible then return end
+    if not hframe then
+        local look = {}
+        for k, v in pairs(settings.hud) do look[k] = v end
+        look.bg = { alpha = 235, red = 10, green = 12, blue = 16 }
+        hframe = Frame.new(look, { x = 0, y = 0 })
+        hframe:set_size((settings.hud.text and settings.hud.text.size) or 12)
+    end
+    hkey = key
+    hline, hlineh = line, lineh
+    hframe:set_size((settings.hud.text and settings.hud.text.size) or 12)     -- same size as everything else, set explicitly
+    hframe:update(help.render(key, header))
+    place_help()
+    hframe:show()
+end
+
 -- Mouse press at (mx, my). Returns true when the window used it (so the game does not also get the click).
 function ui.click(mx, my)
     if not is_open then return false end
+    ui.hide_help()
     local action, key = ui.hit(mx, my)
     if action then do_action(action, key); return true end
     -- anywhere else on the window starts a drag (and keeps the click from reaching the game)

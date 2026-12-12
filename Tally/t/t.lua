@@ -147,4 +147,31 @@ eq(metrics.fmt_num(1234567), '1.23M', 'millions shortened'); eq(metrics.fmt_num(
 eq(metrics.fmt_time(3605), '1:00:05', 'long time'); eq(metrics.fmt_time(75), '1:15', 'short time')
 
 -- (panel layout tests live in t/compact.lua)
+
+-- every column has a help entry; the text wraps within the tooltip width
+do
+  local metrics, help = require('metrics'), require('help')
+  for _, c in ipairs(metrics.columns) do
+    eq(help.entries[c[1]] ~= nil, true, 'help entry for column ' .. c[1])
+  end
+  eq(help.entries.dps ~= nil and help.entries.pct ~= nil, true, 'help for DPS and %')
+  for k, e in pairs(help.entries) do
+    eq(#e == 2 and #e[1] > 0 and #e[2] > 0, true, 'entry shape ' .. k)
+    for _, l in ipairs(help.wrap(e[2], help.WIDTH)) do eq(#l <= help.WIDTH, true, 'wrapped line fits: ' .. k) end
+  end
+  local known = {}; for _, c in ipairs(metrics.columns) do known[c[1]] = true end
+  for k in pairs(help.entries) do eq(known[k] or k == 'dps' or k == 'pct', true, 'help entry for unknown column ' .. k) end
+  eq(help.render('nope', 'x'), nil, 'unknown key')
+end
+-- settings file: does it have per-character sections besides <global>?
+do
+  local cu = require('cfgutil')
+  local function w(name, body) local f = io.open(name, 'w'); f:write(body); f:close() end
+  w('data/cfg_a.xml', '<?xml version="1.1" ?>\n<settings>\n    <global>\n        <hud><text><size>10</size></text></hud>\n    </global>\n</settings>\n')
+  w('data/cfg_b.xml', '<?xml version="1.1" ?>\n<settings>\n    <global>\n        <top>8</top>\n    </global>\n    <aryden>\n        <top>5</top>\n    </aryden>\n</settings>\n')
+  eq(cu.has_character_sections('data/cfg_a.xml'), false, 'global only')
+  eq(cu.has_character_sections('data/cfg_b.xml'), true, 'a character section')
+  eq(cu.has_character_sections('data/nope.xml'), nil, 'no file')
+  os.remove('data/cfg_a.xml'); os.remove('data/cfg_b.xml')
+end
 print(fails == 0 and 'ALL PASS' or ('FAILS: ' .. fails))
