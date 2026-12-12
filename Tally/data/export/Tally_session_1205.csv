@@ -1,0 +1,27 @@
+section,player_id,name,kind,owner,key,subkey,value
+meta,,,,,format,,1
+meta,,,,,elapsed_seconds,,31361
+player,1,Aryden,pc,1,,,
+hand,1,,,,main,hits,32716
+hand,1,,,,main,crits,9323
+hand,1,,,,main,misses,1525
+hand,1,,,,main,dmg,9749566
+hand,1,,,,ranged,hits,0
+hand,1,,,,ranged,crits,0
+hand,1,,,,ranged,misses,0
+hand,1,,,,ranged,dmg,1775783
+stat,1,,,,ws_max,,26370
+ws,1,Unknown WS,,,9999,uses,4316
+ws,1,Unknown WS,,,9999,dmg,55005173
+wshist,1,,,,9999,1,4316
+line,1,,,,spell,,76009
+line,1,,,,mb,,8070899
+line,1,,,,sc,,80184700
+line,1,,,,counter,,59136
+player,2,Bolvanger,pc,2,,,
+hand,2,,,,main,hits,11102
+hand,2,,,,main,crits,1225
+hand,2,,,,main,misses,5963
+hand,2,,,,main,dmg,2251279
+hand,2,,,,main,max,411
+line,2,,,,counter,,281

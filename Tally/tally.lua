@@ -1,0 +1,626 @@
+_addon.name     = 'Tally'
+_addon.author   = 'Aryden / Claude'
+_addon.version  = '0.6.0'
+_addon.commands = { 'tally', 'tt' }
+
+-- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
+-- Tally: combat parser for you, party, alliance, pets and trusts.
+-- Phase 1: roster cache, action classifier, running totals, Damage view,
+-- DoT application counts, debug log. Parsing is automatic from load.
+
+require('luau')
+config = require('config')
+local roster   = require('roster')
+local classify = require('classify')
+local store    = require('store')
+local metrics  = require('metrics')
+local hud      = require('hud')
+local snapshot = require('snapshot')
+local ui       = require('ui')
+local report   = require('report')
+
+local defaults = {
+    visible = true,
+    merge = false,        -- combine pets and trusts under their owner
+    top = 8,
+    bar_dx = 0, bar_dy = 0,   -- nudge for the row highlight rectangle (pixels), see //tt barnudge
+    bar_dh = 0,               -- height change for the row highlight (pixels), see //tt barsize
+    ui_x = -1, ui_y = -1,     -- settings window position; -1 = not placed yet (opens left of the panel)
+    size_v2 = false,          -- false until the text size has been moved to the larger default once
+    bg_v2 = false,            -- false until the background opacity has been moved to the solid default once
+    bar_calibrated = false,   -- false until the nudge values have been reset once for the 0.5 panel layout
+    report = { channel = 'me', top = 5, values = 'dps,pct' },   -- what the Report tab and //tt report use
+    templates = '',       -- saved report templates (//tt report save <name>), as name:values|name:values
+    group = false,        -- true: players listed under their party (Party 1, 2, 3) with party totals; false: one ranked list
+    mark = 'color',       -- your own row: color (yellow name) or none
+    cols = {},            -- column name -> false to hide; all columns shown by default while testing
+    icon = 'image',       -- gear in the header: 'image' (icon.png) or 'text' (a * in the header; use if the image shows behind the panel)
+    order = '',           -- comma-separated column keys in the order to show them (set from the settings window)
+    gap = 5,
+    debug = false,        -- new and untested: off until asked for
+    hud = {
+        pos = { x = 100, y = 200 },
+        bg = { alpha = 225, red = 0, green = 0, blue = 0, visible = true },
+        text = { font = 'Consolas', size = 12, stroke = { width = 1, alpha = 200, red = 0, green = 0, blue = 0 } },
+        flags = { draggable = true },
+        padding = 4,
+    },
+}
+local settings = config.load(defaults)
+-- The highlight is measured from the text itself now (0.5), so nudges tuned against the older layout no longer apply.
+if not settings.bar_calibrated then
+    settings.bar_dx, settings.bar_dy, settings.bar_dh = 0, 0, 0
+    settings.bar_calibrated = true
+end
+-- the first Compact-UI builds saved a see-through background (150); move those to the more solid default once
+if not settings.bg_v2 then settings.hud.bg.alpha = 225; settings.bg_v2 = true end
+-- text size: the first builds saved 10; move those to 12 once
+if not settings.size_v2 then settings.hud.text.size = 12; settings.size_v2 = true end
+store.gap = settings.gap
+hud.init(settings, function() end)
+hud.screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end
+-- ---- reporting: post a ranked summary to chat, or save a file ----
+settings.report = settings.report or {}
+settings.report.channel = report.channel(settings.report.channel) or 'me'
+settings.report.top = tonumber(settings.report.top) or 5
+settings.report.values = settings.report.values or 'dps,pct'
+
+local function report_title() return 'Tally Damage ' .. metrics.fmt_time(store.elapsed(os.clock())) end
+local function report_rows() return report.rows(store, roster, os.clock(), settings.merge) end
+local function report_keys(str)
+    local keys = report.parse_values(str or settings.report.values)
+    if #keys == 0 then keys = { 'dps', 'pct' } end
+    return keys
+end
+
+-- Post the report. `o` overrides the saved profile: { channel =, tell =, top =, keys = }. Returns a short status.
+local function hud_report_send(o)
+    o = o or {}
+    local ch = o.channel or settings.report.channel
+    local top = o.top or settings.report.top
+    local keys = o.keys or report_keys()
+    local lines = report.chat_lines(report_rows(), keys, top, report_title())
+    local n = report.post(ch, lines, o.tell)
+    local where = o.tell and ('tell ' .. o.tell) or report.CHANNELS[ch][2]
+    return string.format('%s %d line%s to %s', report.CHANNELS[ch][1] and 'queued' or 'showed', n, n == 1 and '' or 's', where)
+end
+
+local function hud_report_save(name, fmt, keys)
+    local path, err = report.save(report_rows(), keys or report_keys(), report_title(), name, fmt, settings.group and roster.party_of or nil)
+    if not path then return err or 'could not save' end
+    local short = path:match('([^/\\]+)$') or path
+    return 'saved ' .. short, path
+end
+
+ui.init(settings, {
+    template_run = function(name)
+        local keys, limit = report.template_keys(settings.templates, name)
+        if not keys then return 'no template ' .. tostring(name) end
+        return hud_report_send({ keys = keys, top = limit })
+    end,
+    template_delete = function(name)
+        local str, found = report.template_delete(settings.templates, name)
+        if not found then return 'no template ' .. tostring(name) end
+        settings.templates = str; config.save(settings)
+        return 'deleted ' .. name
+    end,
+    report_send = function() return hud_report_send() end,
+    report_save = function() return hud_report_save() end,
+    panel_rect = hud.panel_rect,
+    refresh = function() store.mark_dirty(); hud.force() end,
+    save = function() config.save(settings); windower.add_to_chat(207, '[Tally] settings saved') end,
+    screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
+})
+store.mark_dirty()   -- draw the empty panel on the first frame
+
+local paused = false
+local last_tick = 0
+local cnt = { actions = 0, engaged = 0 }
+local last_beat, last_beat_sig = 0, ''
+
+-- ---------------- debug log ----------------
+local LOG_PATH = windower.addon_path .. 'data/tally_debug.log'
+local LOG_MAX = 4000
+local log_lines = 0
+local samples = {}
+
+local function log(fmt, ...)
+    if not settings.debug or log_lines >= LOG_MAX then return end
+    local ok, line = pcall(string.format, fmt, ...)
+    if not ok then line = tostring(fmt) end
+    local f = io.open(LOG_PATH, 'a')
+    if f then
+        f:write(os.date('%H:%M:%S '), line, '\n')
+        f:close()
+        log_lines = log_lines + 1
+    end
+end
+
+-- up to 3 samples per key, so the log stays small
+local function sample(key, fmt, ...)
+    local n = samples[key] or 0
+    if n >= 3 then return end
+    samples[key] = n + 1
+    log(fmt, ...)
+end
+
+classify.on_unknown = function(cat, msg, param, text)
+    sample('u' .. tostring(cat) .. ':' .. tostring(msg), 'unknown cat=%s msg=%s param=%s text=%s',
+        tostring(cat), tostring(msg), tostring(param), text or '')
+end
+roster.on_spawn_type = function(st, name)
+    log('target spawn_type=%s name=%s (first seen of this type)', tostring(st), tostring(name))
+end
+
+-- ---------------- applying events ----------------
+local UNATTRIBUTED = { name = 'Unattributed DoT', kind = 'other', owner = 0 }
+
+local function player_for(id)
+    if id == 0 then return store.player(0, UNATTRIBUTED) end
+    local info = roster.info(id)
+    if not info then return nil end
+    return store.player(id, info)
+end
+
+local function apply(events, now)
+    for i = 1, #events do
+        local e = events[i]
+        local p = player_for(e.actor)
+        if p then
+            if e.t == 'swing' then store.act(p, now); store.swing(p, e.hand, e.result, e.dmg)
+            elseif e.t == 'round' then store.round(p, e.hand, e.n, e.target)
+            elseif e.t == 'ws' then store.act(p, now); store.ws(p, e.id, e.name, e.hits, e.dmg, now, e.landed)
+            elseif e.t == 'dotapp' then store.dot_app(p, e.key)
+            elseif e.t == 'taken' then store.taken(p, e.dmg)
+            elseif e.t == 'avoid' then store.avoid(p)
+            elseif e.t == 'heal' then store.heal(p, e.dmg)
+            elseif e.t == 'dmg' then store.act(p, now); store.other(p, e.line, e.key, e.dmg) end
+        end
+    end
+end
+
+-- ---------------- packet events ----------------
+windower.register_event('action', function(act)
+    if paused then return end
+    local now = os.clock()
+    roster.update(now)
+    local events, engaged = classify.action(act, roster, now)
+    cnt.actions = cnt.actions + 1
+    if engaged then cnt.engaged = cnt.engaged + 1 end
+    if engaged then store.touch(now) end
+    if #events > 0 then apply(events, now) end
+end)
+
+-- Enemy deaths (0x029 messages 6 "defeats" and 20 "falls to the ground"): take the round that finished the
+-- target out of the multi-attack counts. Read from the raw packet because the 'action message' event does
+-- not fire in this setup (see the debug logs).
+local packets_ok, packets = pcall(require, 'packets')
+local function job_name(v)
+    if type(v) == 'number' then
+        local j = windower.res and windower.res.jobs and windower.res.jobs[v]
+        return j and j.ens or nil
+    end
+    return v
+end
+
+windower.register_event('incoming chunk', function(id, data)
+    if id == 0x0DD and packets_ok then           -- party member update: carries main and sub job
+        local ok, p = pcall(packets.parse, 'incoming', data)
+        if ok and p and roster.set_job(p['ID'], job_name(p['Main job']), job_name(p['Sub job'])) then store.mark_dirty() end
+        return
+    end
+    if id ~= 0x029 or paused or not packets_ok then return end
+    local ok, p = pcall(packets.parse, 'incoming', data)
+    if not ok or not p then return end
+    local m = p['Message']
+    if m == 6 or m == 20 then
+        local target = p['Target']
+        if target and target ~= 0 then store.kill(target) end
+    end
+end)
+
+windower.register_event('prerender', function()
+    hud.frame_tick(); ui.tick()
+    local now = os.clock()
+    report.pump(now)
+    if now - last_tick < 0.5 then return end
+    last_tick = now
+    local me = windower.ffxi.get_player() or {}
+    hud.self_id = hud.self_id or me.id
+    if me.id and roster.set_job(me.id, me.main_job, me.sub_job) then store.mark_dirty() end
+    hud.update(store, roster, now)
+    hud.track()
+    -- Debug heartbeat: proves the log is alive and shows packet counts, every 30 s when something changed.
+    if settings.debug and now - last_beat >= 30 then
+        last_beat = now
+        local sig = string.format('%d/%d', cnt.actions, cnt.engaged)
+        if sig ~= last_beat_sig then
+            last_beat_sig = sig
+            log('heartbeat v%s action packets=%d (against enemies=%d)', _addon.version, cnt.actions, cnt.engaged)
+        end
+    end
+end)
+
+local function reload_roster()
+    roster.clear_enemy_cache()
+    roster.refresh(os.clock())
+    local p = windower.ffxi.get_player()
+    hud.self_id = p and p.id or nil
+end
+
+windower.register_event('zone change', function() reload_roster() end)
+windower.register_event('login', reload_roster)
+windower.register_event('logout', function() hud.self_id = nil end)
+windower.register_event('load', function()
+    reload_roster()
+    log('Tally %s loaded', _addon.version)
+end)
+-- Mouse: the gear, the settings window, and dragging the panel. The panel is dragged here (not by the texts
+-- library) so that the background, the highlight, the gear and the settings window all move in the same event,
+-- the way GearInfo does it. Nothing waits for a timer, so nothing lags behind.
+local drag
+local swallow = {}       -- buttons whose press we used: their release is swallowed too, so the game never sees half a click
+windower.register_event('mouse', function(mtype, x, y, delta, blocked)
+    if mtype == 0 then                                      -- moved
+        if drag then hud.move(x - drag.dx, y - drag.dy); return true end
+        if ui.drag(x, y) then return true end
+        hud.hover(x, y)
+        return
+    end
+    local over = settings.visible and (hud.contains(x, y) or ui.contains(x, y))
+    if mtype == 1 then                                      -- left button pressed
+        if blocked then return end
+        if hud.icon_hit(x, y) then ui.toggle(); swallow[1] = true; return true end
+        if ui.is_open() and ui.click(x, y) then swallow[1] = true; return true end
+        if settings.visible and hud.contains(x, y) then
+            local px, py = hud.panel_rect()
+            drag = { dx = x - px, dy = y - py }
+            swallow[1] = true
+            return true
+        end
+    elseif mtype == 2 then                                  -- left button released
+        if drag then drag = nil; config.save(settings) end
+        if ui.release() then config.save(settings); swallow[1] = nil; return true end
+        if swallow[1] then swallow[1] = nil; return true end
+    elseif mtype == 3 or mtype == 5 then                    -- right / middle pressed over the panel or window: not for the game
+        if over and not blocked then swallow[mtype] = true; return true end
+    elseif mtype == 4 or mtype == 6 then                    -- ... and their releases
+        local d = mtype - 1
+        if swallow[d] then swallow[d] = nil; return true end
+    elseif mtype == 7 then                                  -- wheel over the panel or window must not zoom the camera
+        if over and not blocked then return true end
+    end
+end)
+
+windower.register_event('unload', function()
+    config.save(settings)
+    ui.destroy()
+    hud.destroy()
+end)
+
+-- ---------------- commands ----------------
+local function say(fmt, ...)
+    windower.add_to_chat(207, '[Tally] ' .. string.format(fmt, ...))
+end
+
+local function onoff(arg, current)
+    if arg == 'on' then return true end
+    if arg == 'off' then return false end
+    return not current
+end
+
+-- file names for export/import: letters, numbers, _ and - only; a default name is a timestamp
+local function export_name(name, required)
+    if not name then
+        if required then return nil end
+        return os.date('%Y%m%d_%H%M%S')
+    end
+    if name:match('^[%w_%-]+$') then return name end
+    return nil
+end
+
+local function help()
+    say('//tt accuracy [on|off]   //tt multi [on|off]   add those columns to the Damage view')
+    say('//tt taken [on|off]   //tt healing [on|off]   damage taken and HP healed columns')
+    say('//tt mbsc [on|off]   max and average magic burst / skillchain   //tt share [on|off]   %% of own damage by source')
+    say('//tt icon image|text   gear picture or a * in the header')
+    say('//tt config   open the settings window (also the gear icon in the panel header)')
+    say('//tt ttws [on|off]   average seconds in melee between your weapon skills')
+    say('//tt merge pets on|off  combine pets and trusts under their owner')
+    say('//tt gap <seconds>      idle time before the clock pauses (now %d)', settings.gap)
+    say('//tt top <n>            rows shown (now %d)', settings.top)
+    say('//tt mark color|none   your own name in yellow (now %s)', settings.mark)
+    say('//tt barnudge <dx> <dy>   move the bar highlight (pixels)   //tt barsize <dh>   make it taller or shorter')
+    say('//tt report [channel] [n] [values]   post a ranked report to chat;  //tt report save <name> / <name> <where>: templates;  //tt report help')
+    say('//tt group [on|off]        list players under their party, with party totals (now %s)', settings.group and 'on' or 'off')
+    say('//tt size <6-32>           text size (now %d)', settings.hud.text.size or 12)
+    say('//tt alpha <0-255>         background opacity (now %d)', settings.hud.bg.alpha or 225)
+    say('//tt cols on|off <names>   //tt pos <x> <y>   //tt show   //tt hide')
+    say('//tt export [name] csv   //tt import <name>   (full-precision test data)')
+    say('//tt reset   //tt pause   //tt debug on|off')
+end
+
+windower.register_event('addon command', function(cmd, ...)
+    local args = { ... }
+    cmd = cmd and cmd:lower() or 'help'
+    if cmd == 'view' then
+        local v = args[1] and args[1]:lower()
+        if v == 'accuracy' or v == 'multi' or v == 'taken' or v == 'healing' or v == 'mbsc' or v == 'share' or v == 'ttws' then
+            say('%s is now a set of columns in the Damage view: //tt %s on|off', v, v)
+        else say('one Damage view; add columns with //tt accuracy, multi, taken, healing, mbsc, share, ttws, or //tt cols') end
+    elseif cmd == 'merge' then
+        local which = args[1] and args[1]:lower()
+        local arg = args[2] and args[2]:lower()
+        if which == 'pets' or which == 'on' or which == 'off' then
+            if which == 'on' or which == 'off' then arg = which end
+            settings.merge = onoff(arg, settings.merge)
+            store.mark_dirty(); hud.force()
+            say('pets and trusts %s', settings.merge and 'merged under their owner' or 'on their own rows')
+        else say('//tt merge pets on|off') end
+    elseif cmd == 'gap' then
+        local n = tonumber(args[1])
+        if n and n >= 1 and n <= 120 then
+            settings.gap = n; store.gap = n; say('clock pauses after %d s idle', n)
+        else say('gap must be 1 to 120 seconds') end
+    elseif cmd == 'top' then
+        local n = tonumber(args[1])
+        if n and n >= 1 and n <= 24 then
+            settings.top = math.floor(n); store.mark_dirty(); hud.force(); say('showing %d rows', settings.top)
+        else say('top must be 1 to 24') end
+    elseif cmd == 'pos' then
+        local x, y = tonumber(args[1]), tonumber(args[2])
+        if x and y then hud.move(x, y); say('moved to %d %d', x, y)
+        else say('//tt pos <x> <y>') end
+    elseif cmd == 'mark' then
+        local m = args[1] and args[1]:lower()
+        if m == 'color' or m == 'none' then
+            settings.mark = m; store.mark_dirty(); hud.force()
+            say('your row is marked with: %s', m)
+        else say('//tt mark color|none   (now %s)', settings.mark) end
+    elseif cmd == 'barnudge' then
+        local dx, dy = tonumber(args[1]), tonumber(args[2])
+        if dx and dy then
+            settings.bar_dx, settings.bar_dy = dx, dy; hud.force(); hud.update_bar()
+            say('row highlight nudged to dx=%d dy=%d', dx, dy)
+        else say('//tt barnudge <dx> <dy>   pixels, negative moves left/up (now %d %d)', settings.bar_dx, settings.bar_dy) end
+    elseif cmd == 'config' or cmd == 'settings' then
+        ui.toggle()
+    elseif cmd == 'report' then
+        local sub = args[1] and args[1]:lower()
+        local function note(msg) windower.add_to_chat(207, '[Tally] ' .. msg) end
+        if sub == 'file' then
+            local fmt = (args[3] and args[3]:lower() == 'csv' or (args[2] and args[2]:lower() == 'csv')) and 'csv' or 'txt'
+            local name = (args[2] and args[2]:lower() ~= 'csv') and args[2] or nil
+            local msg, full = hud_report_save(name, fmt)
+            note(full and ('saved ' .. full) or msg)
+        elseif sub == 'save' then
+            -- save what the panel shows now (DPS, %, and every column switched on, in panel order) as a template
+            local name = report.valid_name(args[2])
+            local limit, badlimit = report.parse_limit(args[3])
+            if badlimit then
+                note('limit must be a whole number from 1 to 18 (default 6): //tt report save <name> [limit]')
+            elseif not name then
+                note('//tt report save <name> [limit]   name: letters, numbers and _, starting with a letter, up to 16, not a channel or command word')
+            else
+                local keys = { 'dps', 'pct' }
+                for _, c in ipairs(metrics.ordered(settings.order)) do
+                    if metrics.col_on(settings.cols, c) then keys[#keys + 1] = c[1] end
+                end
+                local str, replaced = report.template_set(settings.templates, name, keys, limit)
+                settings.templates = str; config.save(settings)
+                local labels = {}
+                for _, k in ipairs(keys) do labels[#labels + 1] = report.label(k) end
+                note(string.format('%s template "%s": top %d by %s   (run it: //tt report %s [party|ls|ls2|say|alliance|me|file|csv] [n])', replaced and 'updated' or 'saved', name, limit, table.concat(labels, ', '), name))
+            end
+        elseif sub == 'templates' or sub == 'list' then
+            local list = report.templates(settings.templates)
+            if #list == 0 then note('no templates yet: set up the panel columns you want, then //tt report save <name>') end
+            for _, tpl in ipairs(list) do
+                local labels = {}
+                for _, k in ipairs(report.parse_values(tpl.values)) do labels[#labels + 1] = report.label(k) end
+                note(string.format('%s: top %d by %s', tpl.name, tpl.limit, table.concat(labels, ', ')))
+            end
+        elseif sub == 'delete' then
+            local str, found = report.template_delete(settings.templates, (args[2] or ''):lower())
+            if found then settings.templates = str; config.save(settings); note('deleted template ' .. args[2]:lower()) else note('no template named ' .. tostring(args[2])) end
+        elseif sub == 'set' then
+            local what, val = args[2] and args[2]:lower(), args[3]
+            if what == 'channel' and report.channel(val) then settings.report.channel = report.channel(val); note('reports go to: ' .. report.CHANNELS[settings.report.channel][2])
+            elseif what == 'top' and tonumber(val) and tonumber(val) >= 1 and tonumber(val) <= 24 then settings.report.top = math.floor(tonumber(val)); note('reports list the top ' .. settings.report.top)
+            elseif what == 'values' and val then
+                local keys, bad = report.parse_values(table.concat(args, ' ', 3))
+                if #keys == 0 then note('no known value names there (//tt report values lists them)')
+                else settings.report.values = report.values_string(keys); note('reports show: ' .. settings.report.values .. ' (ranked by the first)') end
+                if #bad > 0 then note('not a value: ' .. table.concat(bad, ' ')) end
+            else note('//tt report set channel <party|ls|ls2|say|alliance|me>  |  top <1-24>  |  values <names>') end
+            ui.refresh()
+        elseif sub == 'values' then
+            local names = { 'total', 'dps', '%' }
+            for _, c in ipairs(metrics.columns) do names[#names + 1] = c[2] end
+            note('values: ' .. table.concat(names, ' '))
+            note('now: ' .. settings.report.values .. '   channel: ' .. settings.report.channel .. '   top: ' .. settings.report.top)
+        elseif sub == 'cancel' then
+            note('dropped ' .. report.cancel() .. ' queued lines')
+        elseif sub == 'help' then
+            note('//tt report [channel|tell <name>] [n] [values...]   post a ranked report (default: your saved settings, "me" = your own chat only)')
+            note('//tt report save <name> [limit 1-18, default 6]   keep the panel columns and a row limit as a template   |  //tt report <name> [where] [n]   run it   |  templates  |  delete <name>')
+            note('//tt report file [name] [csv]   everyone, to data/reports/   |  set ...  |  values  |  cancel')
+        elseif report.template_keys(settings.templates, args[1]) then
+            -- //tt report <template> [where] [n]: where = party|ls|ls2|say|alliance|me|tell <name>|file|csv
+            local keys, tlimit = report.template_keys(settings.templates, args[1])
+            local o, to_file, i = { keys = keys, top = tlimit }, nil, 2
+            while i <= #args do
+                local a, al = args[i], args[i]:lower()
+                if al == 'file' or al == 'csv' then to_file = al
+                elseif (al == 'tell' or al == 't') and args[i + 1] then o.tell = args[i + 1]; i = i + 1
+                elseif report.channel(al) then o.channel = report.channel(al)
+                elseif tonumber(a) then o.top = math.max(1, math.min(24, math.floor(tonumber(a))))
+                else note('not a destination: ' .. a .. '  (party ls ls2 say alliance me tell <name> file csv)'); return end
+                i = i + 1
+            end
+            if to_file then
+                local msg, full = hud_report_save(args[1]:lower() .. os.date('_%Y%m%d_%H%M%S'), to_file == 'csv' and 'csv' or 'txt', keys)
+                note(full and ('saved ' .. full) or msg)
+            else
+                note(hud_report_send(o))
+            end
+        else
+            local o, vals, i = {}, {}, 1
+            while i <= #args do
+                local a = args[i]
+                local ch = report.channel(a)
+                if (a:lower() == 'tell' or a:lower() == 't') and args[i + 1] then o.tell = args[i + 1]; i = i + 1
+                elseif ch and not o.channel and #vals == 0 then o.channel = ch
+                elseif tonumber(a) then o.top = math.max(1, math.min(24, math.floor(tonumber(a))))
+                else vals[#vals + 1] = a end
+                i = i + 1
+            end
+            if #vals > 0 then
+                local keys, bad = report.parse_values(table.concat(vals, ' '))
+                if #bad > 0 then note('not a value: ' .. table.concat(bad, ' ') .. '  (//tt report values lists them)') end
+                if #keys > 0 then o.keys = keys end
+            end
+            note(hud_report_send(o))
+        end
+    elseif cmd == 'group' or cmd == 'parties' then
+        settings.group = onoff(args[1] and args[1]:lower(), not settings.group)
+        store.mark_dirty(); hud.force(); hud.hide_tip(); ui.refresh()
+        say('grouped by party: %s', settings.group and 'on' or 'off')
+    elseif cmd == 'size' or cmd == 'textsize' then
+        local n = tonumber(args[1])
+        if n and n >= 6 and n <= 32 then
+            n = math.floor(n); settings.hud.text.size = n; hud.set_size(n); ui.set_size(n); config.save(settings)
+            say('text size %d', n)
+        else say('//tt size <6-32>   text size (now %d)', settings.hud.text.size or 12) end
+    elseif cmd == 'alpha' or cmd == 'opacity' then
+        local n = tonumber(args[1])
+        if n and n >= 0 and n <= 255 then
+            n = math.floor(n); settings.hud.bg.alpha = n; hud.set_alpha(n); ui.set_alpha(n); config.save(settings)
+            say('background opacity %d (0 clear, 255 solid)', n)
+        else say('//tt alpha <0-255>   background opacity (now %d)', settings.hud.bg.alpha or 225) end
+    elseif cmd == 'icon' then
+        local m = args[1] and args[1]:lower()
+        if m == 'image' or m == 'text' then
+            settings.icon = m; store.mark_dirty(); hud.force(); hud.update_icon()
+            say('settings icon: %s', m)
+        else say('//tt icon image|text   (now %s)', settings.icon or 'image') end
+    elseif cmd == 'barsize' then
+        local dh = tonumber(args[1])
+        if dh and dh >= -20 and dh <= 20 then
+            settings.bar_dh = dh; hud.force(); hud.update_bar()
+            say('row highlight height changed by %d pixels', dh)
+        else say('//tt barsize <pixels>   negative makes the highlight shorter (now %d)', settings.bar_dh or 0) end
+    elseif cmd == 'accuracy' or cmd == 'multi' or cmd == 'taken' or cmd == 'healing' or cmd == 'mbsc' or cmd == 'share' or cmd == 'ttws' then
+        local keys = metrics.groups[cmd]
+        local arg = args[1] and args[1]:lower()
+        local all_on = true
+        for _, c in ipairs(metrics.columns) do
+            for _, k in ipairs(keys) do
+                if c[1] == k and not metrics.col_on(settings.cols, c) then all_on = false end
+            end
+        end
+        local turn_on
+        if arg == 'on' then turn_on = true elseif arg == 'off' then turn_on = false else turn_on = not all_on end
+        for _, k in ipairs(keys) do settings.cols[k] = turn_on end
+        store.mark_dirty(); hud.force()
+        say('%s columns %s', cmd, turn_on and 'on' or 'off')
+    elseif cmd == 'cols' then
+        local mode = args[1] and args[1]:lower()
+        local names = {}
+        for _, c in ipairs(metrics.columns) do
+            local h = c[2]:lower():gsub('[%s%%#/]', '')
+            names[#names + 1] = (h == c[1]) and c[1] or (c[1] .. '(' .. c[2] .. ')')
+        end
+        if mode == 'on' or mode == 'off' then
+            -- A name matches a column's key or its header as shown on the panel, ignoring case, spaces, % and #
+            -- (so Spikes, spike, WS#, wsn, hit% and hit all work).
+            local function norm(x) return (tostring(x):lower():gsub('[%s%%#/]', '')) end
+            local want, unknown = {}, {}
+            for i = 2, #args do
+                local a = norm(args[i])
+                if a == 'all' then want.all = true
+                elseif metrics.groups[a] then
+                    for _, k in ipairs(metrics.groups[a]) do want[k] = true end
+                else
+                    local hit = false
+                    for _, c in ipairs(metrics.columns) do
+                        if norm(c[1]) == a or norm(c[2]) == a then want[c[1]] = true; hit = true end
+                    end
+                    if not hit then unknown[#unknown + 1] = args[i] end
+                end
+            end
+            for _, c in ipairs(metrics.columns) do
+                if want.all or want[c[1]] then settings.cols[c[1]] = (mode == 'on') end
+            end
+            if #unknown > 0 then say('not a column or group: %s (//tt cols lists them)', table.concat(unknown, ' ')) end
+            store.mark_dirty(); hud.force()
+        elseif mode == 'default' then
+            settings.cols = {}; store.mark_dirty(); hud.force()
+        end
+        local shown = {}
+        for _, c in ipairs(metrics.columns) do
+            if metrics.col_on(settings.cols, c) then shown[#shown + 1] = c[1] end
+        end
+        say('columns on: %s', table.concat(shown, ' '))
+        say('all columns: %s', table.concat(names, ' '))
+        say('groups: sources accuracy multi taken healing mbsc share ttws')
+        say('//tt cols on|off <names or groups or all>   //tt cols default')
+    elseif cmd == 'show' then hud.show(); store.mark_dirty(); hud.force()
+    elseif cmd == 'hide' then hud.hide()
+    elseif cmd == 'reset' then
+        local n = 0
+        for _ in pairs(store.players()) do n = n + 1 end
+        store.reset(); hud.force()
+        say('cleared %d players (all views share the same data)', n)
+        log('reset: cleared %d players', n)
+    elseif cmd == 'pause' then
+        paused = not paused
+        say(paused and 'paused (recording stopped)' or 'resumed')
+    elseif cmd == 'debug' then
+        settings.debug = onoff(args[1] and args[1]:lower(), settings.debug)
+        if settings.debug then
+            windower.create_dir(windower.addon_path .. 'data')
+            log('--- debug on --- Tally v%s', _addon.version); say('debug log on: addons/Tally/data/tally_debug.log')
+        else say('debug log off') end
+    elseif cmd == 'export' then
+        local name, fmt
+        for _, a in ipairs(args) do
+            if a:lower() == 'csv' or a:lower() == 'text' then fmt = a:lower() else name = a end
+        end
+        if fmt ~= 'csv' then
+            say('only the csv export is built so far: //tt export [name] csv')
+        else
+            name = export_name(name)
+            if not name then say('name may only use letters, numbers, _ and -') else
+                windower.create_dir(windower.addon_path .. 'data')
+                windower.create_dir(windower.addon_path .. 'data/export')
+                local path = windower.addon_path .. 'data/export/' .. name .. '.csv'
+                local n, err = snapshot.write(path, store.players(), store.elapsed(os.clock()), _addon.version)
+                if n then say('exported %d players to addons/Tally/data/export/%s.csv', n, name)
+                else say('export failed: %s', tostring(err)) end
+            end
+        end
+    elseif cmd == 'import' then
+        local name = export_name(args[1], true)
+        if not args[1] then
+            local files = windower.get_dir and windower.get_dir(windower.addon_path .. 'data/export') or {}
+            local list = {}
+            for _, f in ipairs(files) do if f:lower():match('%.csv$') then list[#list + 1] = f:gsub('%.csv$', '') end end
+            say('usage: //tt import <name>   files: %s', #list > 0 and table.concat(list, ' ') or '(none yet)')
+        elseif not name then say('name may only use letters, numbers, _ and -')
+        else
+            local players, elapsed = snapshot.read(windower.addon_path .. 'data/export/' .. name .. '.csv')
+            if not players then say('import failed: %s', tostring(elapsed))
+            else
+                local n = 0; for _ in pairs(players) do n = n + 1 end
+                roster.refresh(os.clock())
+                local moved
+                players, moved = snapshot.remap(players, roster.find_by_name)
+                store.load(players, elapsed); hud.force()
+                say('imported %d players (%d attached to the live character), clock %s (paused). //tt reset clears it', n, moved, metrics.fmt_time(elapsed))
+            end
+        end
+    else
+        help()
+    end
+end)

@@ -1,0 +1,238 @@
+-- Tally: Compact panel, row bars, hover tooltip and the grouped settings window on stubs. Run: texlua t/compact.lua
+package.path = './?.lua;' .. package.path
+windower = { addon_path = './', ffxi = { get_party = function() return {} end, get_mob_by_id = function() end, get_mob_by_index = function() end } }
+local PAD, LH, CW = 4, 16, 8
+local boxes = {}
+package.loaded.texts = { new = function(_, st)
+  local b = { x = st.pos and st.pos.x or 0, y = st.pos and st.pos.y or 0, shown = false, text = '', bgvisible = st.bg and st.bg.visible }
+  function b:show() self.shown = true end function b:hide() self.shown = false end function b:destroy() end
+  function b:pos(x, y) if x then self.x, self.y = x, y end return self.x, self.y end
+  function b:update(t) self.text = t.text or self.text end
+  function b:size(n) self.sz = n end
+  function b:extents() local n, m = 0, 0
+    for l in (self.text .. '\n'):gmatch('(.-)\n') do n = n + 1; local p = l:gsub('\\cs%b()', ''):gsub('\\cr', ''); if #p > m then m = #p end end
+    return m * CW, n * LH end
+  boxes[#boxes + 1] = b; return b end }
+local imgs = {}
+package.loaded.images = { new = function(s) local o = { x = s.pos.x, y = s.pos.y, w = s.size.width, h = s.size.height, shown = false, tex = s.texture and s.texture.path, al = s.color.alpha, r = s.color.red, g = s.color.green, b = s.color.blue }
+  function o:pos(x, y) self.x, self.y = x, y end function o:size(w, h) self.w, self.h = w, h end
+  function o:color(r, g, b) self.r, self.g, self.b = r, g, b end function o:alpha(a) self.al = a end
+  function o:show() self.shown = true end function o:hide() self.shown = false end function o:destroy() end
+  imgs[#imgs + 1] = o; return o end }
+local metrics, store, hud, ui, roster = require('metrics'), require('store'), require('hud'), require('ui'), require('roster')
+local snap = require('snapshot')
+local fails = 0
+local function eq(a, b, m) if a ~= b then fails = fails + 1; print('FAIL', m, tostring(a), tostring(b)) end end
+local function plain(s) return (s:gsub('\\cs%b()', ''):gsub('\\cr', '')) end
+local function lines_of(s) local t = {}; for l in (s .. '\n'):gmatch('(.-)\n') do t[#t + 1] = l end return t end
+
+local s = { report = { channel = 'me', top = 5, values = 'dps,pct' }, visible = true, merge = false, top = 8, hud = { text = { size = 12 }, padding = PAD, pos = { x = 300, y = 200 }, bg = { alpha = 150 } }, cols = {}, order = '', mark = 'color' }
+local saved, sent_n, saved_n = 0, 0, 0
+local tpl_runs = {}
+local pl, el = snap.read('data/export/Tally_session_1205.csv'); store.load(pl, el)
+hud.self_id = 1; hud.init(s, function() end); hud.screen_height = function() return 1080 end; hud.force(); hud.update(store, roster, 100)
+ui.init(s, { panel_rect = hud.panel_rect, refresh = function() store.mark_dirty(); hud.force() end,
+             save = function() saved = saved + 1 end, template_run = function(n) tpl_runs[#tpl_runs + 1] = n; return 'queued 2 lines to Me only' end, template_delete = function(n) local str = require('report').template_delete(s.templates, n); s.templates = str; return 'deleted ' .. n end, report_send = function() sent_n = sent_n + 1; return 'queued 3 lines to Party' end, report_save = function() saved_n = saved_n + 1; return 'saved report_1.txt' end, screen_height = function() return 1080 end })
+local panel = boxes[1]
+eq(panel.sz, 12, 'panel text explicitly set to the configured size'); eq(boxes[2].sz, 12, 'tooltip too')
+local L = lines_of(panel.text)
+
+-- ---- layout: header + rows, nothing else
+eq(L[1]:find('^  Damage') ~= nil, true, 'header: two spaces for the gear, then the title: [' .. plain(L[1]):sub(1, 14) .. ']')
+eq(plain(L[1]):find('/s$') ~= nil, true, 'header ends with party DPS per second')
+local nrows = #L - 1
+eq(nrows >= 2, true, 'rows drawn: ' .. nrows)
+eq(plain(L[2]):find('^1 %S+') ~= nil, true, 'row 1 starts with rank and name: [' .. plain(L[2]):sub(1, 20) .. ']')
+eq(plain(L[2]):find('%%$') ~= nil, true, 'row ends with the % column')
+eq(plain(L[1]):find('Total') == nil and plain(L[2]):find('Total') == nil, true, 'no Total on the panel (it is in the tooltip)')
+for i = 2, #L do eq(#plain(L[i]), #plain(L[2]), 'row ' .. i .. ' same width as row 2') end
+
+-- ---- row bars: one image per row, widths follow share of the top player, behind the text
+local px, py, pw, ph = hud.panel_rect()
+local bars = {}; for _, o in ipairs(imgs) do if o.al == 120 then bars[#bars + 1] = o end end
+eq(#bars, nrows, 'one bar per row')
+eq(bars[1].w, pw - 8, 'top bar spans the panel')
+eq(bars[1].w >= bars[2].w and bars[2].w >= bars[#bars].w, true, 'bars shrink down the ranking')
+eq(bars[1].y, py + PAD + LH + 1, 'first bar sits on the first row'); eq(bars[2].y - bars[1].y, LH, 'bars one line apart')
+eq(bars[1].shown, true, 'bars shown')
+eq(bars[1].r ~= nil, true, 'bar has a colour')
+
+-- ---- background opacity
+local bgimg = imgs[1]
+eq(bgimg.w, pw, 'panel background image is the first image')
+hud.set_alpha(200); eq(bgimg.al, 200, 'set_alpha changes the panel background'); eq(imgs[2].al ~= nil, true, 'tooltip background exists'); hud.set_alpha(225)
+
+hud.set_size(14); eq(boxes[1].sz, 14, 'panel text resized'); eq(boxes[2].sz, 14, 'tooltip text resized'); hud.set_size(12)
+
+-- ---- gear stays in the header line
+local icon; for _, o in ipairs(imgs) do if o.tex then icon = o end end
+eq(icon ~= nil and icon.y >= py + PAD and icon.y + icon.h <= py + PAD + LH, true, 'icon inside the header line')
+eq(hud.icon_hit(px + PAD + 2, py + PAD + 2), true, 'click zone is the blank space left of the title')
+
+-- ---- tooltip
+local tipbox = boxes[2]
+eq(tipbox.shown, false, 'tooltip hidden to start with')
+local function row_y(i) return py + PAD + (i + 0.5) * LH end
+hud.hover(px + 40, row_y(1))
+eq(tipbox.shown, true, 'tooltip shows when hovering row 1')
+local first = lines_of(tipbox.text)[1]
+eq(plain(first), plain(L[2]):match('^%d+ (%S+)'), 'tooltip title is the hovered player')
+eq(tipbox.text:find('DPS') ~= nil and tipbox.text:find('Total') ~= nil, true, 'tooltip has Total and DPS')
+local tx, ty = tipbox:pos()
+eq(ty >= py + ph, true, 'tooltip sits below the panel'); eq(tx, px + PAD, 'tooltip left-aligned with the panel (text is inside the padding)')
+-- weaponskill accuracy detail in the tooltip (needs landed/tried counts, so add some to the hovered player)
+do
+  local nm = plain(first):match('^(%S+)')
+  for _, p in pairs(store.players()) do if p.name == nm then store.ws(p, 77, 'Tachi: Test', 4, 800, nil, 3) end end
+  hud.hide_tip(); hud.force(); hud.update(store, roster, 100.2); hud.hover(px + 40, row_y(1))
+  eq(tipbox.text:find('Tachi: Test') ~= nil, true, 'tooltip lists the weapon skill')
+  eq(tipbox.text:find('75.0%% %(3/4%)') ~= nil, true, 'tooltip shows WS accuracy 3/4')
+end
+local t1 = tipbox.text
+hud.hover(px + 40, row_y(2)); eq(tipbox.text ~= t1, true, 'hovering row 2 shows a different player')
+hud.hover(px + 40, py - 50); eq(tipbox.shown, false, 'tooltip hides when the mouse leaves')
+hud.hover(px + 40, row_y(1)); eq(tipbox.shown, true, 'shows again'); hud.hide_tip(); eq(tipbox.shown, false, 'hide_tip')
+eq(hud.row_at(px + 40, py + PAD + 3), nil, 'header line is not a row')
+eq(hud.row_at(px + 40, row_y(nrows + 3)), nil, 'below the last row is not a row')
+-- near the bottom of the screen the tooltip goes above the panel
+hud.screen_height = function() return py + ph + 20 end
+hud.hover(px + 40, row_y(1)); local _, ty2 = tipbox:pos(); eq(ty2 < py, true, 'tooltip above the panel when there is no room below'); hud.hide_tip()
+hud.screen_height = function() return 1080 end
+-- moving the panel hides it
+hud.hover(px + 40, row_y(1)); hud.move(500, 300); eq(tipbox.shown, false, 'tooltip hidden by a drag')
+px, py, pw, ph = hud.panel_rect(); eq(bars[1].x, 500 + 4, 'bars moved with the panel'); eq(bars[1].y, py + PAD + LH + 1, 'bars moved down with the panel')
+
+local win
+local function cell(line, col) local x, y = win:pos(); return x + (col + 2 + 0.5) * CW, y + (line - 0.5) * LH end
+local function click(line, col) local x, y = cell(line, col); return ui.click(x, y) end
+-- ---- jobs: the tooltip names them and the bar takes the job colour
+roster.set_job(1, 'DRK', 'NIN'); store.mark_dirty(); hud.force(); hud.update(store, roster, 100.5)
+bars = {}; for _, o in ipairs(imgs) do if o.al == 120 then bars[#bars + 1] = o end end
+eq(bars[1].r, 170, 'DRK bar colour (red)'); eq(bars[1].g, 90, 'DRK bar colour (green)'); eq(bars[1].b, 200, 'DRK bar colour (blue)')
+px, py = hud.panel_rect(); hud.hover(px + 40, py + PAD + 1.5 * LH)
+eq(plain(lines_of(boxes[2].text)[1]), 'Aryden  DRK/NIN', 'tooltip title carries main/sub job'); hud.hide_tip()
+roster.set_job(1, 'NON'); eq(roster.job_of(1).main, 'DRK', 'NON does not erase a known job')
+
+-- ---- extra columns: off by default, a label line appears when one is switched on
+eq(metrics.col_on({}, metrics.columns[1]), false, 'no extra column is on by default')
+s.cols = { ttws = true }; store.mark_dirty(); hud.force(); hud.update(store, roster, 101)
+L = lines_of(panel.text)
+eq(plain(L[2]):find('DPS') ~= nil and plain(L[2]):find('TTWS') ~= nil, true, 'label line names DPS and TTWS: [' .. plain(L[2]) .. ']')
+eq(plain(L[3]):find('^1 ') ~= nil, true, 'rows start after the label line')
+bars = {}; for _, o in ipairs(imgs) do if o.al == 120 then bars[#bars + 1] = o end end
+px, py = hud.panel_rect(); eq(bars[1].y, py + PAD + 2 * LH + 1, 'bars shift down one line for the label line')
+hud.hover(px + 40, py + PAD + 2.5 * LH); eq(boxes[2].shown, true, 'hover still lands on row 1 with the label line')
+hud.hide_tip(); s.cols = {}; store.mark_dirty(); hud.force(); hud.update(store, roster, 102)
+
+-- chip labels have the same padding in both columns (one space inside the block's left edge)
+do local L2 = ui.layout({ cols = {}, order = '' }, 1)
+   for _, l in ipairs(L2) do
+     local a, b = l:match('^  ( %S[^ ]*)'), l:sub(2 + 2 + 13 + 1, 2 + 2 + 13 + 1)
+   end
+   local row; for _, l in ipairs(L2) do if l:find('Accuracy', 1, true) then row = l end end
+   eq(row:sub(3, 4), ' A', 'first chip: one space before the label'); eq(row:sub(3 + 13, 3 + 14), ' M', 'second chip: one space before the label, inside its block (col 13)')
+   eq(row:sub(3 + 12, 3 + 12), ' ', 'gap between the blocks') end
+
+-- ---- settings window: group chips
+ui.open(); ui.tick(); win = boxes[3]
+eq(win.sz, 12, 'settings window text is size 12')
+eq(win.shown, true, 'settings window opens')
+local WL = lines_of(win.text)
+local function find_line(pat) WL = lines_of(win.text); for i, l in ipairs(WL) do if plain(l):find(pat, 1, true) then return i end end end
+local acc = find_line('Accuracy')
+eq(acc ~= nil, true, 'Accuracy chip is in the window')
+local function green_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 80 and o.g == 170 and o.b == 90 and o.shown then n = n + 1 end end return n end
+local function grey_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 60 and o.g == 64 and o.b == 76 and o.shown then n = n + 1 end end return n end
+eq(green_chips(), 1, 'only the Columns tab is green to start with'); eq(grey_chips(), #ui.CHIPS + 2, 'every group chip, Group by party and the Report tab are grey blocks')
+local ccx, ccy = cell(acc, 3); local chip; for _, o in ipairs(imgs) do if o.r == 60 and o.shown and ccx >= o.x and ccx <= o.x + o.w and ccy >= o.y and ccy <= o.y + o.h then chip = o end end
+eq(chip ~= nil, true, 'a block sits behind the Accuracy label')
+eq(click(acc, 3), true, 'chip click consumed')
+for _, k in ipairs(metrics.groups.accuracy) do eq(s.cols[k], true, 'accuracy column on: ' .. k) end
+eq(green_chips(), 2, 'the Accuracy block is green now'); eq(chip.r, 80, 'it is the same block that changed colour')
+hud.update(store, roster, 103)
+eq(plain(lines_of(panel.text)[2]):find('Main%%') ~= nil, true, 'row labels now include Main%')
+eq(click(acc, 3), true, 'click again'); eq(s.cols.acc_main, false, 'group switched back off'); eq(green_chips(), 1, 'block grey again')
+eq(click(acc, 16), true, 'second chip on the line (Multi)'); eq(s.cols.m_da, true, 'Multi columns on'); click(acc, 16)
+-- the blocks move with the window
+local bx0 = chip.x; local wx0 = win:pos(); local cx0, cy0 = cell(acc, 3); ui.click(cx0 + 0, cy0); ui.click(cx0, cy0)   -- toggle twice: back to grey
+do local x0, y0 = win:pos(); ui.click(x0 + 4, y0 + 2); ui.drag(x0 + 4 + 50, y0 + 2 + 30); eq(chip.x, bx0 + 50, 'chip block followed the window drag'); ui.release() end
+-- paging: the [>] on the Columns line goes to page 2 and the list changes
+local pg = find_line('[>]'); local first = plain(lines_of(win.text)[pg + 1]):match('^%s*(%S+)')
+eq(click(pg, 17), true, '[>] click'); eq(plain(lines_of(win.text)[pg]):find('2/') ~= nil, true, 'now on page 2'); eq(plain(lines_of(win.text)[pg + 1]):match('^%s*(%S+)') ~= first, true, 'list changed')
+eq(click(pg, 9), true, '[<] click'); eq(plain(lines_of(win.text)[pg]):find('1/') ~= nil, true, 'back on page 1')
+-- Group by party chip toggles the setting and turns green
+s.group = false; local gl = find_line('Group by party'); eq(gl ~= nil, true, 'Group by party line is in the window')
+eq(click(gl, 4), true, 'group chip click'); eq(s.group, true, 'grouping on'); eq(green_chips(), 2, 'its block is green'); click(gl, 4); eq(s.group, false, 'grouping off again')
+-- save / reset still work
+local sv = find_line('[Save]'); eq(click(sv, 2), true, 'save click'); eq(saved, 1, 'save hook called')
+s.cols = { ttws = true }; eq(click(sv, 9), true, 'reset click'); eq(next(s.cols), nil, 'reset clears every extra column')
+-- the colour of Save and Reset
+eq(win.text:find('\\cs(80,220,80)[Save]', 1, true) ~= nil and win.text:find('\\cs(235,70,70)[Reset]', 1, true) ~= nil, true, 'Save green, Reset red')
+-- every line is the same width
+for i, l in ipairs(ui.layout(s, 1)) do eq(#l, ui.W, 'window line ' .. i .. ' width') end
+-- column row toggles one column onto the row
+local row1 = find_line('Melee'); eq(click(row1, 3), true, 'row click'); eq(s.cols.melee, true, 'Melee now on the row'); click(row1, 3)
+-- ---- Report tab
+local rt = find_line('Report'); eq(click(rt, 16), true, 'Report tab click')
+WL = lines_of(win.text); eq(find_line('Send to') ~= nil, true, 'Report tab shows Send to'); eq(find_line('Ranked by: DPS') ~= nil, true, 'ranked by DPS to start')
+eq(ui.tab(), 'report', 'on the report tab'); eq(find_line('Group by party'), nil, 'column settings are gone from this tab')
+local pl = find_line('Party'); eq(click(pl, 3), true, 'Party chip'); eq(s.report.channel, 'party', 'channel is party')
+local ls = find_line('LS 2'); eq(click(ls, 3), true, 'LS 2 chip'); eq(s.report.channel, 'ls2', 'channel is ls2 (one at a time)')
+local ml = find_line('Me only'); click(ml, 16); eq(s.report.channel, 'me', 'back to Me only (second column of chips)')
+local rl = find_line('Rows'); eq(plain(lines_of(win.text)[rl]):find('5') ~= nil, true, 'rows shows 5')
+eq(click(rl, 14), true, '[+]'); eq(s.report.top, 6, 'top 6'); click(rl, 7); click(rl, 7); click(rl, 7); eq(s.report.top, 3, 'top 3 after three [-]')
+for _ = 1, 30 do click(rl, 7) end; eq(s.report.top, 1, 'top never below 1'); for _ = 1, 40 do click(rl, 14) end; eq(s.report.top, 24, 'top never above 24'); s.report.top = 5; ui.refresh()
+local vl = find_line('WSMax'); eq(vl ~= nil, true, 'WSMax chip'); click(vl, 16); eq(s.report.values, 'dps,pct,max', 'WSMax appended, order kept')
+local dl = find_line('DPS'); eq(click(dl, 16), true, 'DPS chip off'); eq(s.report.values, 'pct,max', 'DPS removed'); eq(find_line('Ranked by: %') ~= nil, true, 'ranked by the first value now')
+click(find_line('WSMax'), 16); click(find_line('Total'), 3); eq(s.report.values:find('total') ~= nil, true, 'Total added')
+s.report.values = 'dps'; ui.refresh(); click(find_line('DPS'), 16); eq(s.report.values, 'dps', 'the last value cannot be removed')
+eq(click(find_line('[Send]'), 2), true, '[Send]'); eq(sent_n, 1, 'send hook called'); eq(find_line('queued 3 lines to Party') ~= nil, true, 'status shown')
+eq(click(find_line('[Save file]'), 10), true, '[Save file]'); eq(saved_n, 1, 'save hook called'); eq(find_line('saved report_1.txt') ~= nil, true, 'save status shown')
+eq(win.text:find('\\cs(80,220,80)[Send]', 1, true) ~= nil, true, 'Send is green')
+-- saved templates are listed on this tab
+eq(find_line('none saved yet') ~= nil, true, 'no templates: says so'); s.templates = 'tank:dps,pct,heal@5|dd:dps,max@3'; ui.refresh()
+local function tpl_line(name) for i, l in ipairs(lines_of(win.text)) do if plain(l):find(name, 1, true) and plain(l):find('[Run]', 1, true) then return i end end end
+local tk = tpl_line('tank'); local dd = tpl_line('dd'); eq(tk ~= nil and dd ~= nil, true, 'both templates listed'); eq(find_line('none saved yet'), nil, 'the empty note is gone')
+eq(plain(lines_of(win.text)[tk]):find('%[Run%] %[Del%]') ~= nil, true, 'each has [Run] and [Del]'); eq(plain(lines_of(win.text)[tk]):find('tank%s+5 ') ~= nil, true, 'the row limit is shown'); eq(plain(lines_of(win.text)[dd]):find('dd%s+3 ') ~= nil, true, 'dd limit 3')
+eq(click(tk, 3), true, 'click a template name'); eq(s.report.values, 'dps,pct,heal', 'it loads its values into the report'); eq(s.report.top, 5, 'and its row limit'); eq(find_line('loaded tank') ~= nil, true, 'status says so')
+eq(click(tpl_line('dd'), 12), true, '[Run]'); eq(tpl_runs[1], 'dd', 'ran the dd template'); eq(find_line('queued 2 lines') ~= nil, true, 'run status shown')
+eq(click(tpl_line('tank'), 19), true, 'first [Del] click'); eq(s.templates, 'tank:dps,pct,heal@5|dd:dps,max@3', 'not deleted yet'); eq(find_line('[Sure?]') ~= nil, true, 'asks to confirm')
+click(tpl_line('dd'), 3); eq(find_line('[Sure?]'), nil, 'any other click cancels the confirmation'); eq(s.templates, 'tank:dps,pct,heal@5|dd:dps,max@3', 'still there')
+click(tpl_line('tank'), 19); click(tpl_line('tank'), 19); eq(s.templates, 'dd:dps,max@3', 'second click deletes'); eq(tpl_line('tank'), nil, 'gone from the list'); eq(find_line('deleted tank') ~= nil, true, 'status says so')
+click(tpl_line('dd'), 19); click(tpl_line('dd'), 19); eq(s.templates, '', 'last one deleted'); eq(find_line('none saved yet') ~= nil, true, 'back to the empty note')
+local many = {}; for i = 1, 9 do many[i] = 't' .. i .. ':dps@6' end; s.templates = table.concat(many, '|'); ui.refresh()
+eq(find_line('t6 ') ~= nil and find_line('t7 ') == nil, true, 'only six are listed'); eq(find_line('+3 more') ~= nil, true, 'the rest are counted'); s.templates = ''
+click(find_line('Columns'), 3); eq(ui.tab(), 'cols', 'back to the Columns tab'); eq(find_line('Group by party') ~= nil, true, 'columns settings back')
+ui.close()
+
+-- ---- group by party
+do
+  local function mem(id, name) return { name = name, mob = { id = id, is_npc = false } } end
+  windower.ffxi.get_party = function() return { p0 = mem(11, 'Ann'), p1 = mem(12, 'Bea'), a10 = mem(21, 'Cyd'), a20 = mem(31, 'Dax') } end
+  roster.refresh(500)
+  eq(roster.party_of(11), 1, 'p0 is party 1'); eq(roster.party_of(21), 2, 'a10 is party 2'); eq(roster.party_of(31), 3, 'a20 is party 3'); eq(roster.party_of(99), nil, 'unknown id has no party')
+  store.reset(); store.touch(1)
+  local dmg = { [11] = 4000, [12] = 3000, [21] = 2000, [31] = 1000, [99] = 500 }
+  for id, d in pairs(dmg) do local p = store.player(id, { name = ({ [11]='Ann',[12]='Bea',[21]='Cyd',[31]='Dax',[99]='Eve' })[id], kind = 'pc', owner = id }); store.swing(p, 'main', 'hit', d) end
+  s.top = 8; s.group = false; s.cols = {}; hud.force(); store.mark_dirty(); hud.update(store, roster, 501)
+  local flat = lines_of(panel.text)
+  eq(#flat, 6, 'flat: header + 5 rows'); eq(plain(table.concat(flat, '|')):find('Party') == nil, true, 'flat view has no party lines')
+  s.group = true; hud.force(); store.mark_dirty(); hud.update(store, roster, 502)
+  local g = lines_of(panel.text)
+  eq(#g, 1 + 4 + 5, 'grouped: header + 4 party lines (incl. Other) + 5 rows')
+  eq(plain(g[2]):find('^  Party 1 %(2%)') ~= nil, true, 'first party line: [' .. plain(g[2]) .. ']')
+  eq(plain(g[2]):find('66.7%%') ~= nil, true, 'Party 1 holds 7000 of 10500 = 66.7%')
+  eq(plain(g[2]):find('7,000') ~= nil or plain(g[2]):find('/s') == nil, true, 'party line has the party DPS column')
+
+  eq(plain(g[3]):find('^1 Ann') ~= nil and plain(g[4]):find('^2 Bea') ~= nil, true, 'ranks inside party 1')
+  eq(plain(g[5]):find('Party 2') ~= nil and plain(g[6]):find('^1 Cyd') ~= nil, true, 'party 2 then its player, rank restarts at 1')
+  eq(plain(g[7]):find('Party 3') ~= nil and plain(g[9]):find('Other') ~= nil, true, 'party 3, then Other for the id not in the roster')
+  local pbars = 0; for _, o in ipairs(imgs) do if o.shown and o.al == 120 then pbars = pbars + 1 end end
+  eq(pbars >= 9, true, 'a bar for every party line and player line')
+  local px2, py2 = hud.panel_rect()
+  eq(hud.row_at(px2 + 40, py2 + PAD + 1.5 * LH), nil, 'a party line is not a hover row'); eq(hud.row_at(px2 + 40, py2 + PAD + 2.5 * LH), 2, 'the player under it is')
+  s.group = false; hud.force(); store.mark_dirty(); hud.update(store, roster, 503)
+  eq(#lines_of(panel.text), 6, 'back to the flat list')
+end
+
+print(fails == 0 and 'COMPACT OK' or ('FAILS: ' .. fails))

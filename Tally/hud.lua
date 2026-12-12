@@ -1,0 +1,437 @@
+-- hud.lua ("Compact" layout): a header line, then one row per player drawn on a job/kind-coloured bar.
+-- Only rank, name, DPS and % are on the row (plus any columns switched on in the settings window); everything
+-- else for a player is in a tooltip box that shows while the mouse is over that row.
+
+local hud = {}
+local texts = require('texts')
+local metrics = require('metrics')
+
+local Frame = require('frame')
+local frame
+local bars = {}       -- one translucent image per row, behind the text, width = share of the top player
+local tip            -- tooltip Frame
+local tip_key, tip_row  -- which player's tooltip is showing
+local rowrecs = {}   -- per drawn row: { key, rec, color, share }
+local images_ok, images = pcall(require, 'images')
+local settings
+local self_line, line_count = nil, 0
+local bar_sig = ''
+local last_draw = 0
+local last_text = nil
+hud.self_id = nil
+hud.planned = {}
+local on_move        -- called with the panel's new position whenever it moves (the settings window follows it)
+
+local function pad(s, w, left)
+    local n = w - #s
+    if n <= 0 then return s end
+    if left then return s .. string.rep(' ', n) end
+    return string.rep(' ', n) .. s
+end
+
+function hud.init(s, moved)
+    settings = s
+    on_move = moved
+    local look = {}
+    for k, v in pairs(settings.hud or {}) do look[k] = v end
+    settings.hud = settings.hud or {}
+    settings.hud.pos = settings.hud.pos or { x = 0, y = 0 }
+    frame = Frame.new(look, settings.hud.pos)
+    if settings.visible then frame:show() else frame:hide() end
+    local tl = {}
+    for k, v in pairs(look) do tl[k] = v end
+    tl.bg = { alpha = 235, red = 10, green = 12, blue = 16 }
+    tip = Frame.new(tl, { x = 0, y = 0 })
+    tip:hide()
+    hud.set_alpha(look.bg and look.bg.alpha or 225)
+    local sz = look.text and look.text.size
+    if sz then frame:set_size(sz); tip:set_size(sz) end
+end
+
+-- ---- geometry: all measured from the text itself (see frame.lua) ----
+-- Returns text origin x, y, line height, character width, or nil before the first draw.
+local function metrics_of_text()
+    if not frame or line_count <= 0 or not hud.max_chars then return nil end
+    frame:fit()
+    if frame.w <= 0 or frame.h <= 0 then return nil end
+    local tx, ty = frame:origin()
+    return tx, ty, frame.h / line_count, frame.w / hud.max_chars
+end
+
+-- ---- settings icon: a small gear image in the header, left of "Name" ----
+local icon, icon_rect
+hud.icon_file = 'icon.png'
+
+function hud.update_icon()
+    local tx, ty, lineh, charw = metrics_of_text()
+    if not (settings and settings.visible and tx) then
+        icon_rect = nil
+        if icon then icon:hide() end
+        return
+    end
+    local prefix = hud.name_prefix or 2
+    local size = math.floor(math.min(lineh, prefix * charw)) - 1
+    if size < 6 then icon_rect = nil; if icon then icon:hide() end return end
+    local ix = tx + math.floor((prefix * charw - size) / 2)
+    local iy = ty + (lineh - size) / 2                   -- header is the first line
+    -- The clickable area is always the blank space in front of "Name", whichever way the gear is drawn.
+    icon_rect = { x = tx, y = ty, w = prefix * charw, h = lineh }
+    if (settings.icon or 'image') ~= 'image' or not images_ok then
+        if icon then icon:hide() end
+        return
+    end
+    if not icon then
+        local okc, img = pcall(images.new, { color = { alpha = 255, red = 255, green = 255, blue = 255 },
+            size = { width = size, height = size }, pos = { x = ix, y = iy }, draggable = false,
+            texture = { path = (windower.addon_path or '') .. hud.icon_file, fit = true } })
+        if not okc then images_ok = false; return end
+        icon = img
+    else
+        icon:pos(ix, iy); icon:size(size, size)
+    end
+    icon:show()
+end
+
+-- Is the point on the gear icon? (the icon is only drawn while the panel is)
+function hud.icon_hit(mx, my)
+    local r = icon_rect
+    if not r or not (settings and settings.visible) then return false end
+    return mx >= r.x and mx <= r.x + r.w and my >= r.y and my <= r.y + r.h
+end
+
+-- The panel: x, y, width, height (background included), or nil while hidden.
+function hud.panel_rect()
+    if not frame or not settings or not settings.visible then return nil end
+    frame:fit()
+    return frame:rect()
+end
+
+function hud.contains(mx, my) return frame ~= nil and frame:contains(mx, my) end
+
+-- Move the panel and everything that belongs to it, all in the same call (so a drag never lags).
+function hud.move(x, y)
+    if not frame then return end
+    frame:move(x, y)
+    settings.hud.pos.x, settings.hud.pos.y = x, y
+    hud.update_bars(); hud.update_icon(); hud.hide_tip()
+    if on_move then on_move(x, y) end
+end
+
+-- ---- row bars: one translucent image per row, sized from the text geometry ----
+local PAL = { {110,150,240}, {120,200,120}, {235,90,110}, {240,170,90}, {170,90,200}, {90,200,210}, {200,200,120}, {230,110,90} }
+local JOB = { WAR = {230,110,90}, MNK = {215,150,90}, WHM = {235,235,235}, BLM = {110,150,240}, RDM = {235,90,110},
+    THF = {120,200,120}, PLD = {240,215,120}, DRK = {170,90,200}, BST = {150,190,110}, BRD = {120,210,200},
+    RNG = {200,170,110}, SAM = {230,150,80}, NIN = {150,120,190}, DRG = {110,130,220}, SMN = {120,220,150},
+    BLU = {90,170,230}, COR = {220,120,90}, PUP = {200,200,120}, DNC = {240,170,90}, SCH = {150,170,235},
+    GEO = {110,200,140}, RUN = {200,160,230} }
+local function color_of(r, job)
+    if job and JOB[job.main] then return JOB[job.main] end
+    if r.kind == 'pet' then return { 120, 170, 140 } end
+    if r.kind == 'trust' then return { 150, 130, 190 } end
+    local h = 0
+    for i = 1, #(r.name or '') do h = (h * 31 + r.name:byte(i)) % 997 end
+    return PAL[h % #PAL + 1]
+end
+hud.color_of = color_of
+
+function hud.update_bars()
+    local tx, ty, lineh = metrics_of_text()
+    local show = settings and settings.visible and images_ok and tx
+    if not show then
+        for _, b in ipairs(bars) do b:hide() end
+        bar_sig = ''
+        return
+    end
+    local fx, _, fw = frame:rect()
+    local sig = { fx, ty, fw, lineh, line_count, #rowrecs }
+    for i, r in ipairs(rowrecs) do sig[#sig + 1] = r.share; sig[#sig + 1] = r.line; sig[#sig + 1] = r.color[1] + r.color[2] + r.color[3] end
+    sig = table.concat(sig, ':')
+    if sig == bar_sig then return end
+    bar_sig = sig
+    local inner = fw - 2 * (frame.pad or 0) + 8           -- a little inside the panel edge
+    for i, r in ipairs(rowrecs) do
+        local b = bars[i]
+        local w = math.max(2, math.floor((fw - 8) * r.share))
+        local by = ty + (r.line - 1) * lineh
+        if not b then
+            local ok, img = pcall(images.new, { color = { alpha = 120, red = r.color[1], green = r.color[2], blue = r.color[3] },
+                size = { width = w, height = lineh - 2 }, pos = { x = fx + 4, y = by + 1 }, draggable = false })
+            if not ok then images_ok = false; return end
+            b = img; bars[i] = b
+        else
+            b:color(r.color[1], r.color[2], r.color[3]); b:alpha(120)
+            b:pos(fx + 4, by + 1); b:size(w, lineh - 2)
+        end
+        b:show()
+    end
+    for i = #rowrecs + 1, #bars do bars[i]:hide() end
+end
+function hud.update_bar() hud.update_bars() end    -- old name
+
+function hud.show() if not settings then return end settings.visible = true; if frame then frame:show() end hud.update_bars(); hud.update_icon() end
+function hud.hide() if not settings then return end settings.visible = false; if frame then frame:hide() end hud.hide_tip(); hud.update_bars(); hud.update_icon() end
+function hud.destroy()
+    if icon then icon:destroy(); icon = nil end
+    for _, b in ipairs(bars) do b:destroy() end
+    bars = {}
+    if tip then tip:destroy(); tip = nil end
+    if frame then frame:destroy(); frame = nil end
+end
+
+-- Called every frame: keeps the background sized to the text (the engine can report a stale size for a frame).
+function hud.frame_tick()
+    if frame and frame:fit() then hud.update_bars(); hud.update_icon() end
+    if tip and tip.visible then tip:fit() end
+end
+
+-- ---- tooltip: every column for the player under the mouse ----
+-- Which drawn row (1-based) is under the point? nil if none.
+function hud.row_at(mx, my)
+    local tx, ty, lineh = metrics_of_text()
+    if not tx or not (settings and settings.visible) or #rowrecs == 0 then return nil end
+    local fx, fy, fw, fh = frame:rect()
+    if mx < fx or mx > fx + fw or my < ty then return nil end
+    local line = math.floor((my - ty) / lineh) + 1
+    for i, r in ipairs(rowrecs) do if r.line == line and r.rec then return i end end
+    return nil
+end
+
+local TIP_COLS, TIP_W = 3, 15
+local function tip_text(rec, color, job)
+    local title = (rec.name or '?') .. (job and ('  ' .. job.main .. (job.sub and ('/' .. job.sub) or '')) or '')
+    local out = { string.format('\\cs(%d,%d,%d)%s\\cr', color[1], color[2], color[3], title) }
+    local items = {}
+    items[#items + 1] = 'Total ' .. metrics.fmt_num(rec.total)
+    items[#items + 1] = 'DPS ' .. metrics.fmt_num(rec.dps)
+    items[#items + 1] = string.format('%.1f%%', rec.pct or 0)
+    for _, c in ipairs(metrics.ordered(settings.order)) do
+        local ok, v = pcall(c[4], rec)
+        if ok and v and v ~= '-' and v ~= '' then items[#items + 1] = c[2] .. ' ' .. v end
+    end
+    local line = {}
+    for i, it in ipairs(items) do
+        line[#line + 1] = pad(it, TIP_W, true)
+        if #line == TIP_COLS or i == #items then
+            out[#out + 1] = (table.concat(line, ' '):gsub('%s+$', '')); line = {}
+        end
+    end
+    -- Weapon skill accuracy per skill (hits landed / hits tried), best damage first, at most 4 skills
+    local list = {}
+    for _, d in pairs(rec.wsd or {}) do if d.att > 0 then list[#list + 1] = d end end
+    table.sort(list, function(a, b) if a.dmg ~= b.dmg then return a.dmg > b.dmg end return (a.name or '') < (b.name or '') end)
+    for i = 1, math.min(4, #list) do
+        local d = list[i]
+        out[#out + 1] = string.format('%s  %dx  %.1f%% (%d/%d)', pad(d.name or '?', 16, true), d.uses, d.land / d.att * 100, d.land, d.att)
+    end
+    return table.concat(out, '\n')
+end
+
+-- Background opacity for the panel; the tooltip is always a little more solid than the panel.
+function hud.set_alpha(a)
+    if frame then frame:set_alpha(a) end
+    if tip then tip:set_alpha(math.min(255, math.max(a, 235))) end
+end
+
+-- Text size for the panel and its tooltip.
+function hud.set_size(n)
+    if frame then frame:set_size(n) end
+    if tip then tip:set_size(n) end
+    bar_sig = ''
+    hud.update_bars(); hud.update_icon()
+end
+
+function hud.hide_tip()
+    tip_key, tip_row = nil, nil
+    if tip then tip:hide() end
+end
+
+local function show_tip(i)
+    local r = rowrecs[i]
+    if not (r and tip and r.rec) then hud.hide_tip(); return end
+    tip_key, tip_row = r.key, i
+    tip:update(tip_text(r.rec, r.color, r.job))
+    local px, py, pw, ph = frame:rect()
+    local _, _, tw, th = tip:rect()
+    local x, y = px, py + ph + 8
+    local sh = hud.screen_height and hud.screen_height()
+    if sh and y + th > sh - 4 then y = math.max(4, py - th - 8) end     -- no room below: above the panel
+    tip:move(x, y)
+    tip:show()
+end
+
+-- Mouse moved to (mx, my): show, move or hide the tooltip.
+function hud.hover(mx, my)
+    local i = hud.row_at(mx, my)
+    if not i then if tip_key then hud.hide_tip() end return end
+    if rowrecs[i] and rowrecs[i].key == tip_key and tip and tip.visible then return end
+    show_tip(i)
+end
+
+-- ---- views: each returns title, head (without the name cell), and rows { key, name, cells } ----
+local function damage_view(store, roster, now)
+    local rows = metrics.damage_rows(store.players(), settings.merge, store.elapsed(now), roster.info)
+    local on = {}
+    for _, c in ipairs(metrics.ordered(settings.order)) do
+        if metrics.col_on(settings.cols, c) then on[#on + 1] = c end
+    end
+    local hmap = {}
+    for _, hr in ipairs(metrics.hand_rows(store.players(), settings.merge, roster.info)) do hmap[hr.key] = hr end
+    local head = { 'DPS', '%' }
+    for _, c in ipairs(on) do head[#head + 1] = c[2] end
+    local out = {}
+    for _, r in ipairs(rows) do
+        r.h = hmap[r.key]
+        local cells = { metrics.fmt_num(r.dps), string.format('%.1f%%', r.pct) }
+        for _, c in ipairs(on) do cells[#cells + 1] = c[4](r) end
+        out[#out + 1] = { key = r.key, name = r.name, cells = cells, rec = r }
+    end
+    return 'Damage', head, out
+end
+
+hud.views = { damage = damage_view }
+
+-- Layout: header line (gear, title, clock, party DPS), then one line per player: rank, name, DPS, %, extras.
+local PARTY_NAMES = { [0] = 'Other', 'Party 1', 'Party 2', 'Party 3' }
+
+local function build(store, roster, now)
+    local view = hud.views[settings.view] or damage_view
+    local title, vhead, rows = view(store, roster, now)
+    hud.name_prefix = 2
+    local lead = string.rep(' ', hud.name_prefix)
+    if settings.icon == 'text' then lead = '* ' end
+    local top_total, all_total, party_dps = 0, 0, 0
+    for _, r in ipairs(rows) do
+        if r.rec then
+            if r.rec.total > top_total then top_total = r.rec.total end
+            all_total = all_total + r.rec.total
+            party_dps = party_dps + (r.rec.dps or 0)
+        end
+    end
+    -- sections: one flat list, or one per party when grouping is on (each party's rows keep their overall order)
+    local sections = {}
+    if settings.group then
+        local by = {}
+        for _, r in ipairs(rows) do
+            local p = (roster and roster.party_of and roster.party_of(r.key)) or 0
+            by[p] = by[p] or {}
+            by[p][#by[p] + 1] = r
+        end
+        for _, p in ipairs({ 1, 2, 3, 0 }) do
+            if by[p] then sections[#sections + 1] = { party = p, rows = by[p] } end
+        end
+    else
+        sections[1] = { rows = rows }
+    end
+    local ncols = #vhead
+    -- entries: { kind = 'party'|'row', ... } in the order they are drawn
+    local entries, maxrank = {}, 1
+    for _, sec in ipairs(sections) do
+        if sec.party then
+            local tot, dps = 0, 0
+            for _, r in ipairs(sec.rows) do if r.rec then tot = tot + r.rec.total; dps = dps + (r.rec.dps or 0) end end
+            sec.total, sec.dps = tot, dps
+            local cells = { metrics.fmt_num(dps), string.format('%.1f%%', all_total > 0 and (tot * 100 / all_total) or 0) }
+            for j = 3, ncols do cells[j] = '' end
+            entries[#entries + 1] = { kind = 'party', party = sec.party, cells = cells, total = tot, n = #sec.rows }
+        end
+        for i, r in ipairs(sec.rows) do
+            if i > settings.top then break end
+            local name = r.name or '?'
+            if #name > 11 then name = name:sub(1, 11) end
+            if i > maxrank then maxrank = i end
+            entries[#entries + 1] = { kind = 'row', rank = i, name = name, cells = r.cells, self = (r.key == hud.self_id), r = r }
+        end
+    end
+    local nrows = 0
+    for _, e in ipairs(entries) do if e.kind == 'row' then nrows = nrows + 1 end end
+    local widths = {}
+    for j = 1, ncols do widths[j] = #vhead[j] end
+    for _, e in ipairs(entries) do for j = 1, ncols do if #(e.cells[j] or '') > widths[j] then widths[j] = #e.cells[j] end end end
+    local function cellstr(cells)
+        local parts = {}
+        for j = 1, ncols do parts[j] = pad(cells[j] or '', widths[j], false) end
+        return table.concat(parts, '  ')
+    end
+    local rankw = (maxrank >= 10) and 2 or 1
+    local body, plain_w = {}, 0
+    for i, e in ipairs(entries) do
+        local pre = string.rep(' ', rankw + 1)
+        local namecell
+        if e.kind == 'party' then
+            local label = (PARTY_NAMES[e.party] or 'Party') .. (e.n and (' (' .. e.n .. ')') or '')
+            if #label > 11 then label = PARTY_NAMES[e.party] or label:sub(1, 11) end
+            namecell = '\\cs(150,165,200)' .. label .. '\\cr' .. string.rep(' ', math.max(0, 11 - #label))
+        else
+            pre = pad(tostring(e.rank), rankw, false) .. ' '
+            namecell = pad(e.name, 11, true)
+            if e.self and settings.mark ~= 'none' then namecell = '\\cs(255,255,0)' .. e.name .. '\\cr' .. string.rep(' ', 11 - #e.name) end
+        end
+        local rest = cellstr(e.cells)
+        body[i] = pre .. namecell .. '  ' .. rest
+        local plain = rankw + 1 + 11 + 2 + #rest
+        if plain > plain_w then plain_w = plain end
+    end
+    local state = store.running(now) and '' or ((store.started() or next(store.players()) ~= nil) and ' (paused)' or ' (waiting)')
+    local head_left = string.format('%s%s  %s%s', lead, title, metrics.fmt_time(store.elapsed(now)), state)
+    local head_right = (party_dps > 0) and (metrics.fmt_num(party_dps) .. '/s') or ''
+    plain_w = math.max(plain_w, #head_left + 2 + #head_right, 30)
+    local lines, recs = {}, {}
+    lines[1] = head_left .. string.rep(' ', math.max(1, plain_w - #head_left - #head_right)) .. (head_right ~= '' and ('\\cs(255,230,120)' .. head_right .. '\\cr') or '')
+    -- column labels, only when extra columns are switched on (rank/name/DPS/% are self-explanatory)
+    if ncols > 2 and #entries > 0 then
+        local labels = {}
+        for j = 1, ncols do labels[j] = pad(vhead[j], widths[j], false) end
+        local l = string.rep(' ', rankw + 1 + 11 + 2) .. table.concat(labels, '  ')
+        lines[#lines + 1] = '\\cs(160,170,190)' .. l .. '\\cr'
+        if #l > plain_w then plain_w = #l end
+    end
+    local max_party = 0
+    for _, e in ipairs(entries) do if e.kind == 'party' and e.total > max_party then max_party = e.total end end
+    for i, e in ipairs(entries) do
+        lines[#lines + 1] = body[i]
+        if e.kind == 'party' then
+            recs[#recs + 1] = { key = 'party' .. e.party, line = #lines, color = { 90, 100, 130 },
+                                share = max_party > 0 and (e.total / max_party) or 0, party = true }
+        else
+            local r = e.r
+            local job = roster and roster.job_of and roster.job_of(r.key)
+            recs[#recs + 1] = { key = r.key, rec = r.rec, job = job, line = #lines,
+                                color = r.rec and color_of(r.rec, job) or { 150, 150, 150 },
+                                share = (top_total > 0 and r.rec) and (r.rec.total / top_total) or 0 }
+        end
+    end
+    if nrows == 0 and #entries == 0 then lines[2] = '  no combat recorded yet' end
+    self_line = nil
+    rowrecs = recs
+    line_count = #lines
+    hud.max_chars = plain_w
+    return table.concat(lines, '\n')
+end
+
+-- Called from prerender. Only redraws if something changed (or the clock is running).
+function hud.update(store, roster, now)
+    if not frame or not settings or not settings.visible then return end
+    if now - last_draw < 0.5 then return end
+    if not (store.is_dirty() or store.running(now)) then return end
+    last_draw = now
+    store.clear_dirty()
+    local text = build(store, roster, now)
+    if text ~= last_text then
+        last_text = text
+        frame:update(text)
+        bar_sig = ''
+    end
+    hud.update_bars()
+    hud.update_icon()
+    if tip_key and tip and tip.visible then      -- keep an open tooltip current
+        local i = tip_row
+        if rowrecs[i] and rowrecs[i].key == tip_key then show_tip(i) else hud.hide_tip() end
+    end
+end
+
+function hud.force() last_draw = 0; last_text = nil; bar_sig = '' end
+
+-- called every tick: follows the text box if it was dragged
+function hud.track() hud.update_bars(); hud.update_icon() end
+
+return hud

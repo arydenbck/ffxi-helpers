@@ -1,0 +1,65 @@
+section,player_id,name,kind,owner,key,subkey,value
+meta,,,,,format,,1
+meta,,,,,elapsed_seconds,,3600
+player,1,Aryden,pc,1,,,
+stat,1,,,,ws_max,,160000
+hand,1,,,,main,hits,3800
+hand,1,,,,main,crits,600
+hand,1,,,,main,misses,600
+hand,1,,,,main,dmg,1150000
+hand,1,,,,main,max,1900
+hand,1,,,,off,hits,2200
+hand,1,,,,off,crits,300
+hand,1,,,,off,misses,500
+hand,1,,,,off,dmg,400000
+hand,1,,,,off,max,900
+hand,1,,,,ranged,hits,300
+hand,1,,,,ranged,crits,50
+hand,1,,,,ranged,misses,40
+hand,1,,,,ranged,dmg,90000
+hand,1,,,,ranged,max,2400
+round,1,,,,main,1,900
+round,1,,,,main,2,700
+round,1,,,,main,3,200
+round,1,,,,main,4,40
+round,1,,,,off,1,600
+round,1,,,,off,2,500
+round,1,,,,off,3,100
+round,1,,,,ranged,1,390
+ws,1,Blade: Shun,,,141,uses,120
+ws,1,Blade: Shun,,,141,dmg,7800000
+wshist,1,,,,141,5,90
+wshist,1,,,,141,4,20
+wshist,1,,,,141,3,10
+ws,1,Blade: Ten,,,135,uses,30
+ws,1,Blade: Ten,,,135,dmg,2400000
+wshist,1,,,,135,1,30
+line,1,,,,sc,,1200000
+line,1,,,,spell,,300000
+line,1,,,,ja,,50000
+line,1,,,,add,,25000
+line,1,,,,counter,,30000
+dotby,1,,,,Dia IV,,40
+dotby,1,,,,Bio III,,25
+player,50,Wyvern,pet,1,,,
+hand,50,,,,main,hits,400
+hand,50,,,,main,crits,20
+hand,50,,,,main,misses,80
+hand,50,,,,main,dmg,60000
+hand,50,,,,main,max,300
+line,50,,,,ja,,120000
+player,2,Friend,pc,2,,,
+stat,2,,,,ws_max,,70000
+hand,2,,,,main,hits,2000
+hand,2,,,,main,crits,200
+hand,2,,,,main,misses,300
+hand,2,,,,main,dmg,700000
+hand,2,,,,main,max,1500
+round,2,,,,main,1,1500
+round,2,,,,main,2,300
+round,2,,,,main,3,50
+ws,2,Savage Blade,,,42,uses,60
+ws,2,Savage Blade,,,42,dmg,3000000
+wshist,2,,,,42,1,60
+line,2,,,,spell,,80000
+dotby,2,,,,Dia III,,12

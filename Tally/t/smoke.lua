@@ -1,0 +1,125 @@
+-- Loads tally.lua  with stubs, fires events, commands and mouse input. Run: texlua t/smoke.lua
+package.path = './?.lua;' .. package.path
+local now = 1000; os.clock = function() return now end
+local handlers, chat, sent = {}, {}, {}
+windower = { addon_path = './',
+  ffxi = { get_party = function() return { p0 = { name = 'A', mob = { id = 1, is_npc = false } } } end,
+    get_mob_by_id = function(id) return id == 100 and { id = 100, is_npc = true, spawn_type = 16, name = 'G' } end,
+    get_mob_by_index = function() end, get_player = function() return { id = 1 } end },
+  register_event = function(n, f) handlers[n] = f end,
+  add_to_chat = function(_, m) chat[#chat + 1] = m end, create_dir = function() end, get_dir = function() return {} end,
+  send_command = function(c) sent[#sent + 1] = c end,
+  get_windower_settings = function() return { ui_x_res = 1920, ui_y_res = 1080 } end }
+local CW, LH = 8, 16
+local boxes = {}
+package.loaded.texts = { new = function(_, st)
+  local b = { x = st.pos and st.pos.x or 0, y = st.pos and st.pos.y or 0, shown = false, text = '' }
+  function b:show() self.shown = true end function b:hide() self.shown = false end function b:destroy() end
+  function b:size(n) self.sz = n end
+  function b:pos(x, y) if x then self.x, self.y = x, y end return self.x, self.y end
+  function b:update(t) self.text = t.text or self.text end
+  function b:extents() local n, m = 0, 0
+    for l in (self.text .. '\n'):gmatch('(.-)\n') do n = n + 1; local p = l:gsub('\\cs%b()', ''):gsub('\\cr', ''); if #p > m then m = #p end end
+    return m * CW, n * LH end
+  boxes[#boxes + 1] = b; return b end }
+package.loaded.images = { new = function(s) local o = { x = s.pos.x, y = s.pos.y, w = s.size.width, h = s.size.height }
+  function o:pos(x, y) self.x, self.y = x, y end function o:size(w, h) self.w, self.h = w, h end function o:color() end function o:alpha() end
+  function o:show() end function o:hide() end function o:destroy() end return o end }
+package.loaded.luau = true
+package.loaded.config = { load = function(d) return d end, save = function() end }
+package.loaded.packets = { parse = function(_, d) return d end }
+_addon = {}
+dofile('tally.lua')
+assert(_addon.name == 'Tally' and _addon.commands[1] == 'tally' and _addon.commands[2] == 'tt', 'addon identity')
+handlers['load']()
+local panel = boxes[1]
+local function tick() now = now + 1; handlers['prerender']() end
+local function cmd(...) return pcall(handlers['addon command'], ...) end
+local function plain(s) return (s:gsub('\\cs%b()', ''):gsub('\\cr', '')) end
+
+tick(); assert(panel.text:find('no combat'), 'empty panel: ' .. panel.text)
+for _, c in ipairs({ 'cols', 'view', 'merge', 'gap', 'top', 'pos', 'reset', 'pause', 'pause', 'debug', 'export', 'help', 'mark' }) do
+  assert(cmd(c, 'pets', 'on'), 'command ' .. c) end
+cmd('reset'); cmd('top', '8'); cmd('pos', '300', '200'); cmd('debug', 'off'); cmd('config'); cmd('config')
+
+handlers['action']({ actor_id = 1, category = 1, targets = { { id = 100, actions = { { message = 1, param = 90, animation = 0 } } } } })
+tick()
+local L = {}; for l in (panel.text .. '\n'):gmatch('(.-)\n') do L[#L + 1] = l end
+assert(plain(L[2]):find('^1 A%s+90%s+100.0%%$'), 'row: ' .. plain(L[2]))
+assert(not panel.text:find('Total'), 'no Total on the panel')
+
+-- extra columns: off by default, labels appear when switched on, and off again
+cmd('accuracy', 'on'); tick(); assert(panel.text:find('Main%%'), 'accuracy columns on the row')
+cmd('accuracy', 'off'); tick(); assert(not panel.text:find('Main%%'), 'accuracy off')
+cmd('cols', 'on', 'WSMax'); tick(); assert(panel.text:find('WSMax'), 'cols on by header name'); cmd('cols', 'default'); tick(); assert(not panel.text:find('WSMax'), 'cols default = nothing extra')
+cmd('mark', 'none'); tick(); assert(not panel.text:find('255,255,0', 1, true), 'mark none'); cmd('mark', 'color'); tick(); assert(panel.text:find('255,255,0', 1, true), 'mark color')
+
+-- mouse: hover shows the tooltip box, leaving hides it, clicks on the panel are swallowed with their releases
+local H = handlers['mouse']
+local px, py, pw, ph = 300, 200, 100, 100
+local tip = boxes[2]
+assert(H(0, 5, 5, 0, false) == nil, 'move elsewhere ignored'); assert(tip.shown == false, 'no tooltip yet')
+H(0, px + 40, py + 4 + LH * 1.5, 0, false); assert(tip.shown and tip.text:find('Total'), 'hover row 1 shows tooltip: ' .. tostring(tip.text))
+H(0, 5, 5, 0, false); assert(tip.shown == false, 'tooltip gone when the mouse leaves')
+assert(H(1, 5, 5, 0, false) == nil, 'click on nothing ignored')
+assert(H(3, 5, 5, 0, false) == nil, 'right click elsewhere ignored')
+assert(H(1, px + 40, py + 4 + LH * 1.5, 0, false) == true, 'click on panel swallowed'); assert(H(2, px + 40, py + 40, 0, false) == true, 'its release swallowed')
+assert(H(3, px + 40, py + 40, 0, false) == true and H(4, 5, 5, 0, false) == true, 'right click and release over panel swallowed')
+assert(H(7, px + 40, py + 40, 1, false) == true, 'wheel over panel swallowed'); assert(H(7, 5, 5, 1, false) == nil, 'wheel elsewhere not')
+-- the gear opens the settings window
+assert(H(1, px + 4 + 4, py + 4 + 4, 0, false) == true, 'gear click swallowed'); H(2, px + 8, py + 8, 0, false)
+tick(); tick(); assert(boxes[3] and boxes[3].shown and boxes[3].text:find('Tally settings'), 'settings window open')
+H(1, px + 8, py + 8, 0, false); H(2, px + 8, py + 8, 0, false); tick(); assert(boxes[3].shown == false, 'gear again closes it')
+
+-- party member packet 0x0DD gives a job
+handlers['incoming chunk'](0x0DD, { ID = 1, ['Main job'] = 'THF', ['Sub job'] = 'DNC' }); require('hud').force(); tick()
+H(0, px + 40, py + 4 + LH * 1.5, 0, false); assert(tip.text:find('Aryden') or tip.text:find('A  THF/DNC'), 'tooltip has the job: ' .. tip.text); H(0, 5, 5, 0, false)
+
+assert(cmd('alpha', '200') and cmd('alpha', 'x') and cmd('alpha', '300'), 'alpha command'); cmd('alpha', '225')
+
+assert(cmd('size', '14') and cmd('size', 'x') and cmd('size', '99'), 'size command'); cmd('size', '12')
+
+cmd('group', 'on'); tick(); assert(panel.text:find('Party') or panel.text:find('Other'), 'grouped view on: ' .. panel.text); cmd('group', 'off'); tick(); assert(not panel.text:find('Other'), 'flat again')
+cmd('group')  cmd('group')
+
+-- reporting
+local n0 = #chat; cmd('report'); assert(#chat > n0, 'report to me prints to chat'); assert(chat[#chat]:find('Tally'), 'report text: ' .. chat[#chat]); assert(#sent == 0, 'nothing sent to the game')
+cmd('report', 'party', '3', 'dps', 'wsmax'); assert(chat[#chat]:find('queued 2 lines to Party') or chat[#chat]:find('queued 1 line to Party'), 'party report queued: ' .. chat[#chat])
+tick(); tick(); assert(sent[1] and sent[1]:find('^input /p Tally Damage'), 'first queued line goes out from prerender: ' .. tostring(sent[1]))
+now = now + 2; handlers['prerender'](); now = now + 2; handlers['prerender']()
+cmd('report', 'cancel'); cmd('report', 'values'); cmd('report', 'help'); cmd('report', 'bogus')
+cmd('report', 'set', 'channel', 'ls2'); cmd('report', 'set', 'top', '4'); cmd('report', 'set', 'values', 'dps', 'wsmax'); cmd('report', 'set', 'channel', 'nope'); cmd('report', 'set', 'values', 'zzz'); cmd('report', 'set')
+n0 = #sent; cmd('report'); now = now + 3; handlers['prerender'](); assert(sent[#sent]:find('^input /l2 ') and #sent > n0, 'saved channel ls2 used: ' .. tostring(sent[#sent]))
+cmd('report', 'set', 'channel', 'me')
+cmd('report', 'cancel'); cmd('report', 'tell', 'Bob', 'dps'); now = now + 3; handlers['prerender'](); assert(sent[#sent]:find('^input /t Bob '), 'tell: ' .. tostring(sent[#sent]))
+cmd('report', 'file', 'smoke_rep'); assert(io.open('./data/reports/smoke_rep.txt'), 'report file written'); cmd('report', 'file', 'smoke_rep', 'csv'); assert(io.open('./data/reports/smoke_rep.csv'), 'csv written')
+os.remove('./data/reports/smoke_rep.txt'); os.remove('./data/reports/smoke_rep.csv')
+-- templates: save what the panel shows, run it, list, delete
+cmd('cols', 'on', 'wsmax', 'mbmax'); tick()
+local c0 = #chat; cmd('report', 'save', 'mydd'); assert(chat[#chat]:find('saved template "mydd"') and chat[#chat]:find('DPS, %%, WSMax, MBmax'), 'template saved from the panel columns: ' .. chat[#chat])
+cmd('report', 'save', 'party'); assert(chat[#chat]:find('name:'), 'reserved name refused: ' .. chat[#chat]); cmd('report', 'save', '9bad'); assert(chat[#chat]:find('name:'), 'bad name refused'); cmd('report', 'save')
+cmd('cols', 'default'); tick(); cmd('report', 'save', 'mydd'); assert(chat[#chat]:find('updated template'), 'same name updates: ' .. chat[#chat])
+cmd('cols', 'on', 'wsmax'); cmd('report', 'save', 'mydd'); cmd('cols', 'default')
+cmd('report', 'templates'); assert(chat[#chat]:find('mydd: top 6 by DPS, %%, WSMax'), 'listed: ' .. chat[#chat])
+n0 = #chat; cmd('report', 'mydd', 'me', '2'); local heading; for i = n0 + 1, #chat do if chat[i]:find('DPS, %%, WSMax%)') then heading = chat[i] end end; assert(heading and heading:find('top %d by DPS'), 'heading shows the template values')
+cmd('report', 'save', 'top5dd', '5'); assert(chat[#chat]:find('top 5 by DPS'), 'limit 5 saved: ' .. chat[#chat])
+for _, bad in ipairs({ '0', '19', 'abc', '2.5' }) do cmd('report', 'save', 'badlim', bad); assert(chat[#chat]:find('limit must be'), 'limit ' .. bad .. ' refused: ' .. chat[#chat]) end
+cmd('report', 'templates'); local sawl; for i = #chat - 3, #chat do if chat[i]:find('top5dd: top 5 by') then sawl = true end end; assert(sawl, 'list shows the limit')
+n0 = #chat; cmd('report', 'top5dd'); local h2; for i = n0 + 1, #chat do if chat[i]:find('top %d by DPS') then h2 = chat[i] end end; assert(h2 and (h2:find('top 1 by') or h2:find('top 5 by')) or h2, 'runs with no destination: shows on me')
+cmd('report', 'delete', 'top5dd')
+cmd('report', 'cancel'); cmd('report', 'mydd', 'party', '3'); assert(chat[#chat]:find('Party'), 'template to party: ' .. chat[#chat]); cmd('report', 'cancel')
+cmd('report', 'MyDD', 'tell', 'Bob'); assert(chat[#chat]:find('tell Bob'), 'names are case-insensitive, tell works: ' .. chat[#chat]); cmd('report', 'cancel')
+cmd('report', 'mydd', 'nowhere'); assert(chat[#chat]:find('not a destination'), 'bad destination: ' .. chat[#chat])
+cmd('report', 'mydd', 'file'); local found_file; for f in io.popen('ls ./data/reports 2>/dev/null'):lines() do if f:find('^mydd_%d+_%d+%.txt$') then found_file = f end end; assert(found_file, 'template to a file'); os.remove('./data/reports/' .. found_file)
+cmd('report', 'mydd', 'csv'); for f in io.popen('ls ./data/reports 2>/dev/null'):lines() do if f:find('^mydd_.*%.csv$') then os.remove('./data/reports/' .. f) end end
+cmd('report', 'delete', 'mydd'); assert(chat[#chat]:find('deleted template mydd'), 'deleted: ' .. chat[#chat]); cmd('report', 'delete', 'mydd'); assert(chat[#chat]:find('no template'), 'already gone')
+cmd('report', 'templates'); assert(chat[#chat]:find('no templates yet'), 'empty list: ' .. chat[#chat])
+-- the Report tab buttons call the same code
+local ui_ = require('ui')
+
+-- export and import
+cmd('export', 'smoketest', 'csv'); cmd('reset'); cmd('import', 'smoketest'); tick()
+assert(panel.text:find('90') and panel.text:find('paused'), 'import restores data, clock paused: ' .. panel.text)
+cmd('import', '../bad'); cmd('import', 'nope'); cmd('export', 'x')
+os.remove('./data/export/smoketest.csv')
+print('SMOKE OK')

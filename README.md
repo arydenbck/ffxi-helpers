@@ -12,6 +12,7 @@ Windower 4 addons for Final Fantasy XI.
 | [QuickTrade](QuickTrade/) | Quickly trade items to NPCs, with loop support | [QuickTrade.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/QuickTrade/QuickTrade.zip) |
 | [Tidy](Tidy/) | Consolidate split stacks and find duplicate items and gear across all your characters | [Tidy.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Tidy/Tidy.zip) |
 | [BuffList](BuffList/) | On-screen list of your current status effects by name, including buffs and debuffs from other players | [BuffList.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/BuffList/BuffList.zip) |
+| [Tally](Tally/) | Live combat parser: damage, damage taken, healing, accuracy, multi-attack and weapon skill accuracy for you, your party and alliance, on a compact bar panel with hover details, group-by-party, and reports to chat or file | [Tally.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Tally/Tally.zip) |
 | [Craft](Craft/) | Crafting queue with a synth list and a remaining-synths countdown | [Craft.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Craft/Craft.zip) |
 | [GearInfo (fixed)](GearInfo/) | Fixes and performance work for Sebyg666's GearInfo: trust values from the game, no UI redraw, no `background` nil error, calculation fixes (overlay for the original addon) | [GearInfo.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/GearInfo/GearInfo.zip) |
 | [GearswapRevised (patched)](GearswapRevised-patched/) | Rahvin's faster GearSwap fork with six bug/performance fixes applied (replaces GearSwap; do not run both) | [GearswapRevised-patched.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/GearswapRevised-patched/GearswapRevised-patched.zip) |
@@ -23,7 +24,7 @@ Windower 4 addons for Final Fantasy XI.
 
 1. Download the addon's zip from the table above.
 2. Extract it so the addon folder sits inside Windower's `addons/` directory (for example `addons/SkillUp/skillup.lua`).
-3. In game, run `//lua load skillup` (or `trusts` / `quicktrade` / `tidy` / `craft` / `pathos`; GearswapRevised loads as `GearswapRevised` after you unload GearSwap).
+3. In game, run `//lua load skillup` (or `trusts` / `quicktrade` / `tidy` / `craft` / `pathos` / `tally`; GearswapRevised loads as `GearswapRevised` after you unload GearSwap).
 
 **GearInfo (fixed)**, **BattleMod (patched)** and **Itemizer (patched)** are different: they only contain the changed files, so keep the original addon installed and extract the zip over it (see their READMEs).
 
