@@ -1,4 +1,4 @@
-# Tally (version 0.7.6)
+# Tally (version 0.7.9)
 
 > **BETA:** Tally is in beta and testing is ongoing. Values (especially Rewards: XP, CP, JP, MP, EP, Gil and currencies) may not be 100% accurate yet. Please report anything that looks wrong.
 
@@ -67,6 +67,7 @@ Move the mouse over a row and a small box appears under the panel (above it when
 ## Settings (click the gear)
 - The window (`Tally - Settings`) is its own box. Drag it by any part that is not a button; it remembers where you left it. First time it opens to the left of the panel.
 - **Column groups:** coloured blocks, two per line: Accuracy, Multi, Taken, Healing, MB/SC, Share, TTWS, Sources. Green = the whole group is on the row, grey = off. Click a block to switch the group.
+- **Panel rows:** `[-] n [+]` on the Columns tab (same as `//tt top <n>`, 1 to 24, default 8) is how many players the panel lists. Ungrouped it limits the whole list; with **Group by party** it limits each party. The Report tab's **Report rows** is separate: it only sets how many players a chat report or saved report lists.
 - **Columns:** 10 per page (`[<]` `[>]` beside the heading). Each line has `[^]` `[v]` to reorder and a `[x]`/`[ ]` box on the right; click the name or the box to toggle. Lines for columns that are off are dimmed, and every other line has a faint stripe.
 - **`[Save]`** (green) writes the settings now; **`[Reset]`** (red) takes every extra column off the row and restores the default order. `[X]` (red) closes.
 - When any extra column is on, a grey label line appears under the header naming DPS, % and the extras.
@@ -100,6 +101,9 @@ What your character gained since Tally loaded: **XP**, **LP** (limit points), **
 - **Probe log:** `//tt rewards probe on` writes `data/tally_rewards_probe.log`: every message and packet that changed a number, every currency read with what changed, requests sent, reward-looking chat lines, and any currency label Tally did not recognise. Send that file if a number looks wrong or a currency is missing.
 
 Commands: `//tt rewards [open|close|reset|refresh|report [channel]|save [name]|auto on|off|probe on|off|labels|pin <item>|unpin <item>|list]` (`labels` writes every name in the game's currency lists, tracked or not, to `data/tally_currencies.log`)
+
+## Raw hit log (`//tt hits`)
+For checking exactly what the game sent, for example whether an added effect was counted. `//tt hits on` writes every action involving you, your party, alliance, pets or trusts to `data/tally_hits.log`: one line per hit with the game's message ids and numbers (and the message text), the added effect (`ADD`) and spike (`SPIKE`) fields, and then a `=> counted:` line saying what Tally recorded from that packet. `//tt hits mark <note>` writes a marker line, so after you see an added effect in game, mark it and its place in the file is easy to find. `//tt hits off` stops, `//tt hits clear` empties the file. The log stops itself at 30,000 lines. It is off until you turn it on and is not kept between sessions.
 
 ## Not done yet
 - Drag-to-reorder in the settings window: this build uses the `[^]` `[v]` arrows.

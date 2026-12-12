@@ -42,7 +42,7 @@ local SC_MSG = {}
 for i = 288, 302 do SC_MSG[i] = true end
 for i = 385, 387 do SC_MSG[i] = true end
 for i = 767, 770 do SC_MSG[i] = true end
-local ADD_DMG   = { [163] = true, [164] = true }
+local ADD_DMG   = { [163] = true, [164] = true, [229] = true }   -- 229 = "takes N additional points of damage" (seen in a real log)
 local SPIKE_DMG = { [44] = true, [592] = true }
 
 -- HP restored to a target: action_messages with "${target} recovers ${number} HP" (checked against Windower's

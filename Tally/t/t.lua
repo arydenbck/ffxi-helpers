@@ -117,6 +117,10 @@ eq(ce and ce.line, 'counter', 'counter credited'); eq(ce and ce.actor, 1, 'count
 ev = classify.action({ actor_id = 1, category = 1, targets = { { id = 100, actions = { { message = 1, param = 5, animation = 0,
   has_add_effect = true, add_effect_message = 603, add_effect_param = 4 } } } } }, roster, now)
 eq(#ev, 2, 'TH add effect ignored (swing + round only)')
+ev = classify.action({ actor_id = 1, category = 1, targets = { { id = 100, actions = { { message = 1, param = 5, animation = 0,
+  has_add_effect = true, add_effect_message = 229, add_effect_param = 384 } } } } }, roster, now)
+local ae; for _, e in ipairs(ev) do if e.t == 'dmg' and e.line == 'add' then ae = e end end
+eq(ae and ae.dmg, 384, 'message 229 is added-effect damage (from the debug log)')
 
 -- pet melee and merge
 mobs[50].is_npc = true

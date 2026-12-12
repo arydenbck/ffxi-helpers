@@ -149,6 +149,20 @@ assert(panel.text:find('90') and panel.text:find('paused'), 'import restores dat
 cmd('import', '../bad'); cmd('import', 'nope'); cmd('export', 'x')
 os.remove('./data/export/smoketest.csv')
 
+-- ---- //tt hits: raw action log ----
+do
+  os.remove('./data/tally_hits.log')
+  windower.ffxi.get_player = function() return { id = 1, name = 'A', main_job_full = 'Ninja' } end
+  cmd('hits', 'on'); assert(chat[#chat]:find('hit log ON'), 'hits on: ' .. tostring(chat[#chat]))
+  handlers['action']({ actor_id = 1, category = 1, targets = { { id = 100, actions = { { message = 1, param = 90, animation = 0,
+    has_add_effect = true, add_effect_message = 229, add_effect_param = 384 } } } } })
+  cmd('hits', 'mark', 'AE proc here'); cmd('hits', 'off')
+  local hf = io.open('./data/tally_hits.log'); assert(hf, 'hit log file exists'); local hb = hf:read('*a'); hf:close(); os.remove('./data/tally_hits.log')
+  assert(hb:find('ADD msg=229 p=384', 1, true), 'hit log has the added effect: ' .. hb)
+  assert(hb:find('counted:', 1, true) and hb:find('add:384', 1, true), 'hit log says what was counted: ' .. hb)
+  assert(hb:find('MARK AE proc here', 1, true), 'mark written')
+end
+
 -- ---- rewards: packets (PointWatch's), currency lists, gil, the window, commands, reset ----
 do
   local R = require('rewards')

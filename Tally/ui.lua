@@ -94,7 +94,7 @@ function ui.layout(s, pg, mode)
         for _, k in ipairs(report.CHANNEL_ORDER) do items[#items + 1] = { report.CHANNELS[k][2], rp.channel == k, 'rchan', k } end
         chip_rows(items)
         add('')
-        add(fit('Rows', 6) .. '[-] ' .. fit(tostring(rp.top or 5), 3) .. '[+]', { { 6, 8, 'rtop', '-' }, { 13, 15, 'rtop', '+' } })
+        add(fit('Report rows', 12) .. '[-] ' .. fit(tostring(rp.top or 5), 3) .. '[+]', { { 12, 14, 'rtop', '-' }, { 19, 21, 'rtop', '+' } })
         add('')
         label('Values')
         local keys = report.parse_values(rp.values or report.DEFAULT_VALUES)
@@ -154,6 +154,8 @@ function ui.layout(s, pg, mode)
     end
     add(' Group by party   ', { { 0, 17, 'party' } })
     decor[#decor + 1] = { #out, 0, 17, 'chip', s.group and true or false }
+    add('')
+    add(fit('Panel rows', 12) .. '[-] ' .. fit(tostring(s.top or 8), 3) .. '[+]', { { 12, 14, 'ptop', '-' }, { 19, 21, 'ptop', '+' } })
     add('')
     label('Column groups')
     local items = {}
@@ -368,6 +370,10 @@ local function do_action(action, key)
         redraw(); return
     end
     if action == 'rchan' then settings.report.channel = key; redraw(); return end
+    if action == 'ptop' then
+        local n = (settings.top or 8) + (key == '+' and 1 or -1)
+        settings.top = math.max(1, math.min(24, n)); changed(); return
+    end
     if action == 'rtop' then
         local n = (settings.report.top or 5) + (key == '+' and 1 or -1)
         settings.report.top = math.max(1, math.min(24, n)); redraw(); return

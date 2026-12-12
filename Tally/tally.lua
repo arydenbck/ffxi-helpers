@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.7.6'
+_addon.version  = '0.7.9'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -20,6 +20,7 @@ local ui       = require('ui')
 local report   = require('report')
 local rewards  = require('rewards')
 local rewards_ui = require('rewards_ui')
+local hitlog   = require('hitlog')
 
 local defaults = {
     visible = true,
@@ -176,6 +177,7 @@ roster.on_spawn_type = function(st, name)
 end
 
 -- ---------------- applying events ----------------
+local hits_write
 local UNATTRIBUTED = { name = 'Unattributed DoT', kind = 'other', owner = 0 }
 
 local function player_for(id)
@@ -202,12 +204,49 @@ local function apply(events, now)
     end
 end
 
+-- ---------------- raw hit log (//tt hits) ----------------
+local HITS_PATH = windower.addon_path .. 'data/tally_hits.log'
+local HITS_MAX = 30000
+local hits_on, hits_n, hits_seq = false, 0, 0
+local rok_res, res_all = pcall(require, 'resources')
+local function hits_ctx()
+    return {
+        name = function(id)
+            local i = roster.info(id)
+            if i and i.name then return i.name end
+            local m = windower.ffxi.get_mob_by_id and windower.ffxi.get_mob_by_id(id)
+            return (m and m.name) or '?'
+        end,
+        ally = function(id) return roster.is_ally(id) and true or false end,
+        text = function(id)
+            local m = rok_res and res_all.action_messages and id and res_all.action_messages[id]
+            return m and m.en or nil
+        end,
+    }
+end
+local function hits_append(lines)
+    if #lines == 0 then return end
+    local f = io.open(HITS_PATH, 'a')
+    if not f then return end
+    f:write(table.concat(lines, '\n'), '\n'); f:close()
+    hits_n = hits_n + #lines
+end
+hits_write = function(act, events)
+    if hits_n >= HITS_MAX then hits_on = false; windower.add_to_chat(207, '[Tally] hit log is full (' .. HITS_MAX .. ' lines): off. //tt hits clear to start again'); return end
+    hits_seq = hits_seq + 1
+    local lines = hitlog.lines(act, events, hits_ctx(), hits_seq)
+    if #lines == 0 then hits_seq = hits_seq - 1; return end
+    lines[1] = os.date('%H:%M:%S ', os.time()) .. lines[1]
+    hits_append(lines)
+end
+
 -- ---------------- packet events ----------------
 windower.register_event('action', function(act)
     if paused then return end
     local now = os.clock()
     roster.update(now)
     local events, engaged = classify.action(act, roster, now)
+    if hits_on then hits_write(act, events) end
     cnt.actions = cnt.actions + 1
     if engaged then cnt.engaged = cnt.engaged + 1 end
     if engaged then store.touch(now) end
@@ -503,6 +542,7 @@ local function help()
     say('//tt cols on|off <names>   //tt pos <x> <y>   //tt show   //tt hide')
     say('//tt export [name] csv   //tt import <name>   (full-precision test data)')
     say('//tt rewards   gains this session (XP, CP, JP, MP, EP and currencies): //tt rewards help')
+    say('//tt hits on|off|mark <note>|clear   raw action log for checking added effects and other hits')
     say('//tt reset   //tt pause   //tt debug on|off')
 end
 
@@ -821,6 +861,24 @@ windower.register_event('addon command', function(cmd, ...)
     elseif cmd == 'pause' then
         paused = not paused
         say(paused and 'paused (recording stopped)' or 'resumed')
+    elseif cmd == 'hits' then
+        local sub = args[1] and args[1]:lower()
+        if sub == 'on' then
+            windower.create_dir(windower.addon_path .. 'data')
+            hits_on = true; hits_append({ '---- hit log on, Tally v' .. _addon.version .. ' ' .. os.date('%Y-%m-%d %H:%M:%S') .. ' ----' })
+            say('hit log ON: every action is written to addons/Tally/data/tally_hits.log (//tt hits mark <note> to flag a moment)')
+        elseif sub == 'off' then
+            hits_on = false; say('hit log off (%d lines in the file)', hits_n)
+        elseif sub == 'mark' then
+            local note = table.concat(args, ' ', 2)
+            hits_append({ os.date('%H:%M:%S ') .. '**** MARK ' .. (note ~= '' and note or '') .. ' ****' })
+            say('marked: %s', note ~= '' and note or '(no note)')
+        elseif sub == 'clear' then
+            local f = io.open(HITS_PATH, 'w'); if f then f:close() end
+            hits_n, hits_seq = 0, 0; say('hit log emptied')
+        else
+            say('//tt hits on|off|mark <note>|clear   raw log of every action with its message ids (now %s, %d lines)', hits_on and 'ON' or 'off', hits_n)
+        end
     elseif cmd == 'debug' then
         settings.debug = onoff(args[1] and args[1]:lower(), settings.debug)
         if settings.debug then
