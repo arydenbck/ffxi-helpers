@@ -1,5 +1,7 @@
 # Tally (version 0.7.5)
 
+> **BETA:** Tally is in beta and testing is ongoing. Values (especially Rewards: XP, CP, JP, MP, EP, Gil and currencies) may not be 100% accurate yet. Please report anything that looks wrong.
+
 Live combat parser for Windower 4 (FFXI). It tracks you, your party and alliance (pets and trusts included) automatically from load: damage dealt, damage taken, healing, accuracy, multi-attack rates, weapon skills, magic bursts and skillchains, shown on a compact bar panel with a hover tooltip, a settings window, and reports you can post to chat or save to a file.
 
 Install: copy the `Tally` folder into `Windower4/addons/`, then `//lua l tally`. Commands are `//tally` or `//tt`. Tally 0.6.0 replaces the older 0.5.0 layout; remove the old Tally folder first, or keep its `data` folder. Settings are kept in `data/settings.xml`. Do not run another parser's panel on top of it unless you want both.
