@@ -146,8 +146,10 @@ function ui.layout(s, pg, mode)
             if not on then decor[#decor + 1] = { line, 0, 0, 'dim' } end
         end
         add('')
-        label('x = shown in the Rewards window')
-        label('//tt rewards for the commands')
+        label('x = shown in the')
+        label('Rewards window')
+        label('//tt rewards for the')
+        label('commands')
         return out, zs, pg, decor
     end
     add(' Group by party   ', { { 0, 17, 'party' } })
