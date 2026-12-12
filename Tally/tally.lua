@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.6.4'
+_addon.version  = '0.6.10'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -31,6 +31,7 @@ local defaults = {
     bg_v2 = false,            -- false until the background opacity has been moved to the solid default once
     bar_calibrated = false,   -- false until the nudge values have been reset once for the 0.5 panel layout
     report = { channel = 'me', top = 5, values = 'dps,pct' },   -- what the Report tab and //tt report use
+    jobs = '',            -- jobs seen before, name:MAIN/SUB|... (kept so colours survive a reload)
     templates = '',       -- saved report templates (//tt report save <name>), as name:values|name:values
     group = false,        -- true: players listed under their party (Party 1, 2, 3) with party totals; false: one ranked list
     mark = 'color',       -- your own row: color (yellow name) or none
@@ -69,6 +70,7 @@ if not settings.size_v3 then
     end
 end
 store.gap = settings.gap
+roster.load_jobs(settings.jobs)
 hud.init(settings, function() end)
 hud.screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end
 -- ---- reporting: post a ranked summary to chat, or save a file ----
@@ -208,18 +210,49 @@ end)
 -- target out of the multi-attack counts. Read from the raw packet because the 'action message' event does
 -- not fire in this setup (see the debug logs).
 local packets_ok, packets = pcall(require, 'packets')
+local recent_packets = {}      -- the last party packets (0x0DD, 0x0C8), kept for //tt dump
+local function remember_packet(id, fields)
+    recent_packets[#recent_packets + 1] = { time = os.date('%H:%M:%S'), id = id, fields = fields }
+    if #recent_packets > 40 then table.remove(recent_packets, 1) end
+end
+local JOB_IDS = { 'WAR', 'MNK', 'WHM', 'BLM', 'RDM', 'THF', 'PLD', 'DRK', 'BST', 'BRD', 'RNG', 'SAM', 'NIN', 'DRG', 'SMN', 'BLU',
+    'COR', 'PUP', 'DNC', 'SCH', 'GEO', 'RUN' }      -- game job ids 1..22 (0 = none)
+-- 0x0DD gives full names ("Warrior"); 0x0DF gives the numeric id (3 = WHM)
 local function job_name(v)
-    if type(v) == 'number' then
-        local j = windower.res and windower.res.jobs and windower.res.jobs[v]
-        return j and j.ens or nil
-    end
+    if type(v) == 'number' then return JOB_IDS[v] end
     return v
 end
 
 windower.register_event('incoming chunk', function(id, data)
     if id == 0x0DD and packets_ok then           -- party member update: carries main and sub job
         local ok, p = pcall(packets.parse, 'incoming', data)
-        if ok and p and roster.set_job(p['ID'], job_name(p['Main job']), job_name(p['Sub job'])) then store.mark_dirty() end
+        if ok and p then remember_packet(0x0DD, p) end
+        if ok and p and roster.set_job(p['ID'], job_name(p['Main job']), job_name(p['Sub job'])) then
+            store.mark_dirty()
+            if roster.jobs_dirty then roster.jobs_dirty = false; settings.jobs = roster.jobs_string(); config.save(settings) end
+        end
+        return
+    end
+    if id == 0x0DF and packets_ok then            -- char update: carries jobs too, and comes more often than 0x0DD
+        local pid
+        if type(data) == 'string' then local ok, v = pcall(function() return data:unpack('I', 5) end); pid = ok and v or nil
+        elseif type(data) == 'table' then pid = data.ID end
+        -- only for allies whose job we do not know yet (0x0DD covers job changes), so the busy packet stays cheap
+        if pid and roster.is_ally(pid) and not roster.job_of(pid) then
+            local ok, p = pcall(packets.parse, 'incoming', data)
+            if ok and p then
+                remember_packet(0x0DF, p)
+                if roster.set_job(p['ID'], job_name(p['Main job']), job_name(p['Sub job'])) then
+                    store.mark_dirty()
+                    if roster.jobs_dirty then roster.jobs_dirty = false; settings.jobs = roster.jobs_string(); config.save(settings) end
+                end
+            end
+        end
+        return
+    end
+    if id == 0x0C8 and packets_ok then            -- alliance update: kept for //tt dump
+        local ok, p = pcall(packets.parse, 'incoming', data)
+        if ok and p then remember_packet(0x0C8, p) end
         return
     end
     if id ~= 0x029 or paused or not packets_ok then return end
@@ -240,7 +273,10 @@ windower.register_event('prerender', function()
     last_tick = now
     local me = windower.ffxi.get_player() or {}
     hud.self_id = hud.self_id or me.id
-    if me.id and roster.set_job(me.id, me.main_job, me.sub_job) then store.mark_dirty() end
+    if me.id and roster.set_job(me.id, me.main_job, me.sub_job) then
+        store.mark_dirty()
+        if roster.jobs_dirty then roster.jobs_dirty = false; settings.jobs = roster.jobs_string(); config.save(settings) end
+    end
     hud.update(store, roster, now)
     hud.track()
     -- Debug heartbeat: proves the log is alive and shows packet counts, every 30 s when something changed.
@@ -347,6 +383,8 @@ local function help()
     say('//tt barnudge <dx> <dy>   move the bar highlight (pixels)   //tt barsize <dh>   make it taller or shorter')
     say('//tt report [channel] [n] [values]   post a ranked report to chat;  //tt report save <name> / <name> <where>: templates;  //tt report help')
     say('//tt group [on|off]        list players under their party, with party totals (now %s)', settings.group and 'on' or 'off')
+    say('//tt dump   write everything known about the party/alliance to data/tally_party_dump.log (for testing)')
+    say('//tt job <name> <MAIN>[/<SUB>]|clear|list   set a player\'s job by hand (kept between sessions)')
     say('//tt size <6-32> [all]     text size (now %d); all = also the global default for every character', settings.hud.text.size or 12)
     say('//tt alpha <0-255>         background opacity (now %d)', settings.hud.bg.alpha or 225)
     say('//tt cols on|off <names>   //tt pos <x> <y>   //tt show   //tt hide')
@@ -385,6 +423,36 @@ windower.register_event('addon command', function(cmd, ...)
         local x, y = tonumber(args[1]), tonumber(args[2])
         if x and y then hud.move(x, y); say('moved to %d %d', x, y)
         else say('//tt pos <x> <y>') end
+    elseif cmd == 'job' or cmd == 'jobs' then
+        local name, spec = args[1], args[2]
+        if not name or name:lower() == 'list' then
+            local n = 0
+            for k, j in pairs(roster.cached_jobs()) do say('%s  %s/%s', k, j.main, j.sub or '-'); n = n + 1 end
+            if n == 0 then say('no jobs known yet. //tt job <name> <MAIN>[/<SUB>] sets one by hand, e.g. //tt job Bolvanger WHM/SCH') end
+        elseif not spec then say('//tt job <name> <MAIN>[/<SUB>]   or   //tt job <name> clear   or   //tt job list')
+        elseif spec:lower() == 'clear' then
+            roster.set_job_by_name(name, nil); settings.jobs = roster.jobs_string(); config.save(settings); store.mark_dirty(); say('%s: job forgotten', name)
+        else
+            local main, sub = spec:upper():match('^(%u%u%u)/?(%u?%u?%u?)$')
+            if not main or not roster.is_job(main) or (sub ~= '' and not roster.is_job(sub)) then say('use three-letter jobs, e.g. WHM/SCH')
+            else
+                roster.set_job_by_name(name, main, sub ~= '' and sub or nil)
+                settings.jobs = roster.jobs_string(); config.save(settings); store.mark_dirty(); say('%s is %s/%s', name, main, sub ~= '' and sub or '-')
+            end
+        end
+    elseif cmd == 'dump' or cmd == 'partydump' then
+        windower.create_dir(windower.addon_path .. 'data')
+        local path = windower.addon_path .. 'data/tally_party_dump.log'
+        local n, err = require('dump').write(path, { version = _addon.version, roster = roster, store = store, hud = hud, recent = recent_packets })
+        if n then say('wrote %d lines to addons/Tally/data/tally_party_dump.log', n) else say('could not write the dump: %s', tostring(err)) end
+    elseif cmd == 'colors' or cmd == 'colours' then
+        local rows = hud.color_report(roster.job_of, roster.party_of)
+        windower.create_dir(windower.addon_path .. 'data')
+        local f = io.open(windower.addon_path .. 'data/tally_colors.log', 'w')
+        if f then f:write('Tally ' .. _addon.version .. ' bar colours ' .. os.date('%Y-%m-%d %H:%M:%S') .. '\n') end
+        say('bar colours (%d rows):', #rows)
+        for _, l in ipairs(rows) do say('%s', l); if f then f:write(l .. '\n') end end
+        if f then f:close(); say('also written to addons/Tally/data/tally_colors.log') end
     elseif cmd == 'mark' then
         local m = args[1] and args[1]:lower()
         if m == 'color' or m == 'none' then

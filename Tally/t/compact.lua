@@ -100,7 +100,8 @@ local function click(line, col) local x, y = cell(line, col); return ui.click(x,
 -- ---- jobs: the tooltip names them and the bar takes the job colour
 roster.set_job(1, 'DRK', 'NIN'); store.mark_dirty(); hud.force(); hud.update(store, roster, 100.5)
 bars = {}; for _, o in ipairs(imgs) do if o.al == 120 then bars[#bars + 1] = o end end
-eq(bars[1].r, 170, 'DRK bar colour (red)'); eq(bars[1].g, 90, 'DRK bar colour (green)'); eq(bars[1].b, 200, 'DRK bar colour (blue)')
+do local seen, n = {}, 0; for _, b in ipairs(bars) do local k = b.r .. ',' .. b.g .. ',' .. b.b; if not seen[k] then n = n + 1 end; seen[k] = true end
+  eq(n, #bars, 'every row bar has its own colour after a job is learned'); eq(#bars >= 1, true, 'bars drawn') end
 px, py = hud.panel_rect(); hud.hover(px + 40, py + PAD + 1.5 * LH)
 eq(plain(lines_of(boxes[2].text)[1]), 'Aryden  DRK/NIN', 'tooltip title carries main/sub job'); hud.hide_tip()
 roster.set_job(1, 'NON'); eq(roster.job_of(1).main, 'DRK', 'NON does not erase a known job')
@@ -116,7 +117,22 @@ do
   eq(n, 7, 'seven trusts get seven different colours')
   local a, b = hud.color_of({ name = 'Kupipi', kind = 'trust' }), hud.color_of({ name = 'Kupipi', kind = 'trust' })
   eq(a[1] == b[1] and a[2] == b[2], true, 'a name keeps its colour')
-  local w = hud.color_of({ name = 'X', kind = 'pc' }, { main = 'WAR' }); eq(w[1], 230, 'WAR colour used when the job is known')
+  local w = hud.color_of({ name = 'X', kind = 'pc' }, { main = 'WAR' }); eq(w[1], hud.JOB.WAR[1], 'WAR colour used when the job is known')
+end
+
+do   -- every player gets a colour of their own, even with the same job (or no known job)
+  hud.set_active({})
+  local seen, n = {}, 0
+  for i = 1, 18 do
+    local c = hud.color_of({ name = 'Dup' .. i, kind = 'pc' }, i <= 12 and { main = 'WAR' } or (i <= 15 and { main = 'WHM' } or nil))
+    local k = c[1] .. ',' .. c[2] .. ',' .. c[3]; if not seen[k] then n = n + 1 end; seen[k] = true
+  end
+  eq(n, 18, '18 players (12 WAR, 3 WHM, 3 unknown) get 18 different colours')
+  local a1, a2 = hud.color_of({ name = 'Dup1', kind = 'pc' }, { main = 'WAR' }), hud.color_of({ name = 'Dup1', kind = 'pc' }, { main = 'WAR' })
+  eq(a1[1] == a2[1] and a1[2] == a2[2], true, 'a player keeps the colour while on the list')
+  hud.set_active({ 'Dup1' })   -- everyone else left: their colours are free again
+  local w = hud.color_of({ name = 'New', kind = 'pc' }, { main = 'WAR' })
+  eq(w[1] ~= a1[1] or w[2] ~= a1[2], true, 'a second WAR still differs from the first')
 end
 
 -- ---- extra columns: off by default, a label line appears when one is switched on
@@ -244,6 +260,13 @@ do
   local function mem(id, name) return { name = name, mob = { id = id, is_npc = false } } end
   windower.ffxi.get_party = function() return { p0 = mem(11, 'Ann'), p1 = mem(12, 'Bea'), a10 = mem(21, 'Cyd'), a20 = mem(31, 'Dax') } end
   roster.refresh(500)
+  -- jobs are remembered by name, so they survive a reload; a job can also be set by hand
+  roster.set_job(12, 'White Mage', 'Scholar'); eq(roster.job_of(12).main, 'WHM', 'Bea is WHM'); eq(roster.jobs_dirty, true, 'a new job is queued to be saved')
+  local saved_str = roster.jobs_string(); eq(saved_str:find('bea:WHM/SCH', 1, true) ~= nil, true, 'saved string has Bea: ' .. saved_str)
+  roster.load_jobs(saved_str); eq(roster.job_of(12).sub, 'SCH', 'job found again from the saved name after load'); eq(roster.job_of(11), nil, 'unknown member still has no job')
+  roster.load_jobs('ann:NIN/WAR|bad:XYZ/ABC'); eq(roster.job_of(11).main, 'NIN', 'cache gives Ann her job'); eq(roster.cached_jobs().bad, nil, 'bad entries are dropped')
+  roster.set_job_by_name('Dax', 'RDM', 'BLM'); eq(roster.job_of(31).main, 'RDM', 'set by hand'); roster.set_job_by_name('Dax', nil); eq(roster.job_of(31), nil, 'cleared by hand')
+  roster.load_jobs('')
   eq(roster.party_of(11), 1, 'p0 is party 1'); eq(roster.party_of(21), 2, 'a10 is party 2'); eq(roster.party_of(31), 3, 'a20 is party 3'); eq(roster.party_of(99), nil, 'unknown id has no party')
   store.reset(); store.touch(1)
   local dmg = { [11] = 4000, [12] = 3000, [21] = 2000, [31] = 1000, [99] = 500 }
@@ -267,6 +290,21 @@ do
   eq(hud.row_at(px2 + 40, py2 + PAD + 1.5 * LH), nil, 'a party line is not a hover row'); eq(hud.row_at(px2 + 40, py2 + PAD + 2.5 * LH), 2, 'the player under it is')
   s.group = false; hud.force(); store.mark_dirty(); hud.update(store, roster, 503)
   eq(#lines_of(panel.text), 6, 'back to the flat list')
+end
+
+-- every job colour and every unknown-job colour is clearly different from every other
+do
+  local all = {}
+  for k, c in pairs(hud.JOB) do all[#all + 1] = { k, c } end
+  for i, c in ipairs(hud.PAL) do all[#all + 1] = { 'pal' .. i, c } end
+  eq(#all, 22 + 12, 'palette sizes')
+  local worst, wa, wb = 1e9
+  for i = 1, #all do for j = i + 1, #all do
+    local a, b = all[i][2], all[j][2]
+    local d = math.sqrt((a[1]-b[1])^2 + (a[2]-b[2])^2 + (a[3]-b[3])^2)
+    if d < worst then worst, wa, wb = d, all[i][1], all[j][1] end
+  end end
+  eq(worst >= 30, true, 'colours too close: ' .. tostring(wa) .. ' / ' .. tostring(wb) .. ' = ' .. math.floor(worst))
 end
 
 print(fails == 0 and 'COMPACT OK' or ('FAILS: ' .. fails))

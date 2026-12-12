@@ -118,32 +118,78 @@ function hud.move(x, y)
 end
 
 -- ---- row bars: one translucent image per row, sized from the text geometry ----
-local PAL = { {110,150,240}, {120,200,120}, {235,90,110}, {240,170,90}, {170,90,200}, {90,200,210}, {200,200,120}, {230,110,90},
-    {150,170,235}, {215,150,90}, {120,220,150}, {200,160,230} }
-local assigned, used = {}, {}      -- name -> palette index; palette index -> name (so two players do not share a colour while there is a free one)
-local JOB = { WAR = {230,110,90}, MNK = {215,150,90}, WHM = {235,235,235}, BLM = {110,150,240}, RDM = {235,90,110},
-    THF = {120,200,120}, PLD = {240,215,120}, DRK = {170,90,200}, BST = {150,190,110}, BRD = {120,210,200},
-    RNG = {200,170,110}, SAM = {230,150,80}, NIN = {150,120,190}, DRG = {110,130,220}, SMN = {120,220,150},
-    BLU = {90,170,230}, COR = {220,120,90}, PUP = {200,200,120}, DNC = {240,170,90}, SCH = {150,170,235},
-    GEO = {110,200,140}, RUN = {200,160,230} }
+-- Job colours and the colours for players whose job is not known (trusts, members not yet seen). All 34 were picked to
+-- be as far apart from each other as possible, so no two rows look alike and a name colour never matches a job colour.
+local JOB = {
+    WAR = {220,65,55}, MNK = {230,140,45}, WHM = {235,235,235}, BLM = {65,105,230},
+    RDM = {230,70,150}, THF = {75,185,90}, PLD = {235,210,70}, DRK = {125,55,175},
+    BST = {132,96,120}, BRD = {60,190,185}, RNG = {72,156,216}, SAM = {144,108,60},
+    NIN = {228,156,228}, DRG = {60,228,60}, SMN = {228,132,132}, BLU = {228,60,228},
+    COR = {228,204,144}, PUP = {180,228,60}, DNC = {120,144,60}, SCH = {72,120,132},
+    GEO = {108,96,168}, RUN = {180,156,144} }
+local PAL = {
+    {60,228,180}, {180,228,144}, {180,168,204}, {156,72,144},
+    {144,204,228}, {228,108,216}, {192,156,60}, {216,60,96},
+    {228,156,108}, {156,60,228}, {168,120,228}, {168,84,60} }
+-- Every player on screen gets a colour of their own, whatever their job (the colours are there to tell the rows apart).
+-- A known job asks for its job colour, anyone else for a colour taken from the name; if that colour is already worn by
+-- someone on screen, the free colour that is farthest from all the colours in use is taken instead. A player keeps their
+-- colour while they stay; a colour is free again once its owner is off the list.
+local ALL = {}
+for _, k in ipairs({ 'WAR','MNK','WHM','BLM','RDM','THF','PLD','DRK','BST','BRD','RNG','SAM','NIN','DRG','SMN','BLU','COR','PUP','DNC','SCH','GEO','RUN' }) do ALL[#ALL + 1] = JOB[k] end
+for _, c in ipairs(PAL) do ALL[#ALL + 1] = c end
+local assigned, used, active = {}, {}, {}      -- name -> ALL index; ALL index -> name; names on the list right now
+function hud.set_active(names) active = {}; for _, n in ipairs(names) do active[n] = true end end
+local function taken(idx) local o = used[idx]; return o ~= nil and active[o] == true end
+local function dist2(a, b) return (a[1]-b[1])^2 + (a[2]-b[2])^2 + (a[3]-b[3])^2 end
+local function farthest_free()
+    local best, bd
+    for i, c in ipairs(ALL) do
+        if not taken(i) then
+            local m = math.huge
+            for j, o in pairs(used) do if active[o] and j ~= i then m = math.min(m, dist2(c, ALL[j])) end end
+            if not bd or m > bd then best, bd = i, m end
+        end
+    end
+    return best
+end
 local function color_of(r, job)
-    if job and JOB[job.main] then return JOB[job.main] end
     if r.kind == 'pet' then return { 120, 170, 140 } end
     local nm = r.name or '?'
-    if not assigned[nm] then                 -- trusts and anyone without a known job: a colour from the name, nudged to a free one
-        local h = 0
-        for i = 1, #nm do h = (h * 31 + nm:byte(i)) % 997 end
-        local idx = h % #PAL + 1
-        for _ = 1, #PAL do
-            if not used[idx] then break end
-            idx = idx % #PAL + 1
+    active[nm] = true
+    local idx = assigned[nm]
+    if idx and used[idx] ~= nm then idx = nil end          -- someone else took the colour while this name was away
+    if not idx then
+        local want
+        if job and JOB[job.main] then
+            for i = 1, 22 do if ALL[i] == JOB[job.main] then want = i end end
+        else
+            local h = 0
+            for i = 1, #nm do h = (h * 31 + nm:byte(i)) % 997 end
+            want = 22 + h % #PAL + 1
         end
+        idx = (want and not taken(want)) and want or farthest_free() or want or 1
         assigned[nm] = idx
         used[idx] = nm
     end
-    return PAL[assigned[nm]]
+    return ALL[idx]
 end
 hud.color_of = color_of
+hud.JOB, hud.PAL = JOB, PAL
+
+-- One line per drawn row, for //tt colors: name, kind, party, job and the colour the bar was given.
+function hud.color_report(job_of, party_of)
+    local out = {}
+    for i, r in ipairs(rowrecs) do
+        if r.rec then
+            local j = job_of and job_of(r.key)
+            out[#out + 1] = string.format('%d %s kind=%s party=%s job=%s/%s bar=%d,%d,%d img=%s', i, r.rec.name or '?', tostring(r.rec.kind),
+                tostring(party_of and party_of(r.key)), j and j.main or '-', j and j.sub or '-', r.color[1], r.color[2], r.color[3],
+                bars[i] and string.format('%s,%s,%s', tostring(bars[i].r or '?'), tostring(bars[i].g or '?'), tostring(bars[i].b or '?')) or 'none')
+        end
+    end
+    return out
+end
 
 function hud.update_bars()
     local tx, ty, lineh = metrics_of_text()
@@ -437,6 +483,9 @@ local function build(store, roster, now)
     end
     local max_party = 0
     for _, e in ipairs(entries) do if e.kind == 'party' and e.total > max_party then max_party = e.total end end
+    do local names = {}
+        for _, e in ipairs(entries) do if e.kind ~= 'party' and e.r and e.r.rec and e.r.rec.kind ~= 'pet' then names[#names + 1] = e.r.rec.name or '?' end end
+        hud.set_active(names) end
     for i, e in ipairs(entries) do
         lines[#lines + 1] = body[i]
         if e.kind == 'party' then

@@ -94,6 +94,56 @@ local ABBR = { Warrior = 'WAR', Monk = 'MNK', ['White Mage'] = 'WHM', ['Black Ma
     Scholar = 'SCH', Geomancer = 'GEO', ['Rune Fighter'] = 'RUN' }
 roster.job_abbr = function(v) return v and (ABBR[v] or v) or nil end
 
+-- Jobs seen before, by lower-case player name, so they are known again after a reload (the packet only comes when a member
+-- joins, zones or changes job). Saved with the settings as 'name:MAIN/SUB|name:MAIN/SUB'. Players only, not trusts.
+local cache, cache_n = {}, 0
+local CACHE_MAX = 60
+local KNOWN = {}
+for _, a in pairs(ABBR) do KNOWN[a] = true end
+roster.is_job = function(a) return a ~= nil and KNOWN[a] == true end
+function roster.load_jobs(str)
+    cache, cache_n = {}, 0
+    for name, main, sub in tostring(str or ''):gmatch('([^:|]+):(%u%u%u)/?(%u?%u?%u?)') do
+        if KNOWN[main] and cache_n < CACHE_MAX then
+            cache[name:lower()] = { main = main, sub = KNOWN[sub] and sub or nil }; cache_n = cache_n + 1
+        end
+    end
+end
+function roster.jobs_string()
+    local names = {}
+    for n in pairs(cache) do names[#names + 1] = n end
+    table.sort(names)
+    local out = {}
+    for _, n in ipairs(names) do out[#out + 1] = n .. ':' .. cache[n].main .. '/' .. (cache[n].sub or '') end
+    return table.concat(out, '|')
+end
+local function remember(name, main, sub)
+    if not name then return false end
+    local k = name:lower()
+    local cur = cache[k]
+    if cur and cur.main == main and cur.sub == sub then return false end
+    if not cur then
+        if cache_n >= CACHE_MAX then return false end
+        cache_n = cache_n + 1
+    end
+    cache[k] = { main = main, sub = sub }
+    return true
+end
+roster.cached_jobs = function() return cache end
+
+-- Name given by hand (//tt job <name> WHM/SCH). main = nil removes the entry.
+function roster.set_job_by_name(name, main, sub)
+    local k = name:lower()
+    if not main then
+        if cache[k] then cache[k] = nil; cache_n = cache_n - 1 end
+    else
+        remember(name, main, sub)
+    end
+    for id, m in pairs(members) do
+        if m.name and m.name:lower() == k then jobs[id] = main and { main = main, sub = sub } or nil end
+    end
+end
+
 function roster.set_job(id, main, sub)
     main, sub = roster.job_abbr(main), roster.job_abbr(sub)
     if not id or not main or main == '' or main == 'NON' then return end
@@ -101,9 +151,19 @@ function roster.set_job(id, main, sub)
     local cur = jobs[id]
     if cur and cur.main == main and cur.sub == sub2 then return false end
     jobs[id] = { main = main, sub = sub2 }
+    local m = members[id]
+    if m and m.kind == 'pc' then roster.jobs_dirty = remember(m.name, main, sub2) or roster.jobs_dirty end
     return true     -- changed
 end
-function roster.job_of(id) return jobs[id] end
+function roster.members_table() return members end
+function roster.jobs_table() return jobs end
+function roster.job_of(id)
+    local j = jobs[id]
+    if j then return j end
+    local m = members[id]
+    if m and m.kind == 'pc' and m.name then return cache[m.name:lower()] end
+    return nil
+end
 
 function roster.is_enemy(id, now)
     if members[id] then return false end

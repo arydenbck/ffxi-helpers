@@ -1,5 +1,6 @@
 -- Loads tally.lua  with stubs, fires events, commands and mouse input. Run: texlua t/smoke.lua
 package.path = './?.lua;' .. package.path
+os.execute('mkdir -p data/reports data/export')
 local now = 1000; os.clock = function() return now end
 local handlers, chat, sent = {}, {}, {}
 windower = { addon_path = './',
@@ -71,12 +72,37 @@ assert(H(1, px + 4 + 4, py + 4 + 4, 0, false) == true, 'gear click swallowed'); 
 tick(); tick(); assert(boxes[3] and boxes[3].shown and boxes[3].text:find('Tally settings'), 'settings window open')
 H(1, px + 8, py + 8, 0, false); H(2, px + 8, py + 8, 0, false); tick(); assert(boxes[3].shown == false, 'gear again closes it')
 
+-- char update 0x0DF gives a job for an ally whose job is unknown, and is ignored for strangers
+handlers['incoming chunk'](0x0DF, { ID = 99999, ['Main job'] = 'MNK', ['Sub job'] = 'WAR' }); assert(require('roster').job_of(99999) == nil, '0x0DF for a stranger is ignored')
+do local R = require('roster'); local had = R.job_of(1)
+  handlers['incoming chunk'](0x0DF, { ID = 1, ['Main job'] = 'MNK', ['Sub job'] = 'WAR' })
+  assert(had or (R.job_of(1) and R.job_of(1).main == 'MNK'), '0x0DF gives an ally with no known job its job')
+  if not had then R.set_job_by_name('Aryden', nil) end end
+-- 0x0DF carries numeric job ids (3 = WHM, 20 = SCH), as in the real packet; trusts send 0
+do local R = require('roster'); local had = R.job_of(1)
+  R.set_job_by_name(R.members_table()[1].name, nil)
+  handlers['incoming chunk'](0x0DF, { ID = 1, ['Main job'] = 3, ['Sub job'] = 20 })
+  local j = R.job_of(1); assert(j and j.main == 'WHM' and j.sub == 'SCH', '0x0DF numeric ids: ' .. tostring(j and j.main) .. '/' .. tostring(j and j.sub))
+  R.set_job_by_name(R.members_table()[1].name, nil) end
 -- party member packet 0x0DD gives a job
 handlers['incoming chunk'](0x0DD, { ID = 1, ['Main job'] = 'THF', ['Sub job'] = 'DNC' }); require('hud').force(); tick()
 H(0, px + 40, py + 4 + LH * 1.5, 0, false); assert(tip.text:find('Aryden') or tip.text:find('A  THF/DNC'), 'tooltip has the job: ' .. tip.text); H(0, 5, 5, 0, false)
 
 assert(cmd('alpha', '200') and cmd('alpha', 'x') and cmd('alpha', '300'), 'alpha command'); cmd('alpha', '225')
 
+do local c1 = #chat
+  cmd('dump'); assert(chat[#chat]:find('wrote %d+ lines'), 'dump command: ' .. tostring(chat[#chat]))
+  local f = io.open('data/tally_party_dump.log'); local body = f:read('*a'); f:close(); os.remove('data/tally_party_dump.log')
+  assert(body:find('party list', 1, true) and body:find("Tally's roster", 1, true) and body:find('bar colours', 1, true) and body:find('recent party packets', 1, true), 'dump has its sections')
+  assert(body:find('p0:', 1, true) and body:find('name = "A"', 1, true), 'dump lists the party member fields: ' .. body:sub(1, 600))
+end
+do local c1 = #chat
+  cmd('job', 'Bolvanger', 'whm/sch'); assert(chat[#chat]:find('Bolvanger is WHM/SCH'), 'job set by hand: ' .. tostring(chat[#chat]))
+  cmd('job', 'list'); do local found; for i = c1 + 1, #chat do if chat[i]:find('bolvanger  WHM/SCH') then found = true end end; assert(found, 'job list shows Bolvanger') end
+  cmd('job', 'Bolvanger', 'xyz'); assert(chat[#chat]:find('three%-letter'), 'bad job refused')
+  cmd('job', 'Bolvanger', 'clear'); assert(chat[#chat]:find('job forgotten'), 'job cleared')
+end
+do local c1 = #chat; cmd('colors'); assert(chat[c1 + 1]:find('bar colours'), 'colors command prints: ' .. tostring(chat[c1 + 1])); assert(#chat > c1 + 1 and chat[c1 + 2]:find('bar=%d+,%d+,%d+'), 'one line per row with its colour: ' .. tostring(chat[c1 + 2])); os.remove('data/tally_colors.log') end
 assert(cmd('size', '14') and cmd('size', 'x') and cmd('size', '99'), 'size command'); cmd('size', '12')
 
 cmd('group', 'on'); tick(); assert(panel.text:find('Party') or panel.text:find('Other'), 'grouped view on: ' .. panel.text); cmd('group', 'off'); tick(); assert(not panel.text:find('Other'), 'flat again')
