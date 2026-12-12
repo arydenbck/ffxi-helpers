@@ -1,10 +1,30 @@
-# Tally (version 0.6.10)
+# Tally (version 0.7.5)
 
 Live combat parser for Windower 4 (FFXI). It tracks you, your party and alliance (pets and trusts included) automatically from load: damage dealt, damage taken, healing, accuracy, multi-attack rates, weapon skills, magic bursts and skillchains, shown on a compact bar panel with a hover tooltip, a settings window, and reports you can post to chat or save to a file.
 
 Install: copy the `Tally` folder into `Windower4/addons/`, then `//lua l tally`. Commands are `//tally` or `//tt`. Tally 0.6.0 replaces the older 0.5.0 layout; remove the old Tally folder first, or keep its `data` folder. Settings are kept in `data/settings.xml`. Do not run another parser's panel on top of it unless you want both.
 
 Status: the parser maths and every screen are checked against a stub test harness; the display, chat posting and job detection have not yet been verified in game. Send `data/tally_debug.log` (`//tt debug on`) if anything looks wrong.
+
+## Screenshots
+
+**Panel with extra columns** (MB/SC, Share and TTWS groups on):
+
+![Panel](screenshots/UI_Data_Display.png)
+
+**Report posted to chat** (Party report, ranked by DPS):
+
+![Report](screenshots/Report_Party.png)
+
+**Rewards window** (pinned items with Gained, Spent and per hour):
+
+![Rewards window](screenshots/Rewards_Display.png)
+
+**Settings window**: Columns, Report and Rewards tabs:
+
+| Columns | Report | Rewards |
+|---|---|---|
+| ![Columns](screenshots/Settings_Data.png) | ![Report](screenshots/Settings_Reports.png) | ![Rewards](screenshots/Settings_Rewards.png) |
 
 ## The panel
 - **Header line:** gear, title, fight clock, and party DPS (right-aligned, yellow).
@@ -57,6 +77,26 @@ Move the mouse over a row and a small box appears under the panel (above it when
 Jobs are remembered by player name in the settings, so colours and the tooltip are right again after a reload without waiting for the game to resend them. If a player's job is still unknown, set it by hand: `//tt job <name> <MAIN>[/<SUB>]` (for example `//tt job Bolvanger WHM/SCH`), `//tt job <name> clear`, `//tt job list`. A job the game sends later replaces the hand-set one.
 
 Your own job is read from the game. Other players' jobs come from the party-member update packet (0x0DD) and the character update packet (0x0DF), which the game sends when someone joins, zones or changes job, and the second also when their HP or MP changes (so a member whose job is unknown usually shows up quickly in combat). A party that was already formed before you loaded the addon may show no job (and a name-based bar colour) until its members next zone or change job. Every player on the list gets a bar colour of their own, whatever their job, so the rows are easy to tell apart. A known job asks for its job colour, anyone else for a colour taken from the name; if that colour is already worn by someone on the list, the free colour farthest from all the colours in use is taken instead (two players on the same job always differ). A player keeps their colour while they stay on the list. Pets are green-grey. There are 34 colours, picked to be as different from each other as possible, which covers a full 18-player alliance.
+
+## Rewards (`//tt rewards`)
+
+What your character gained since Tally loaded: **XP**, **LP** (limit points), **MP** (merit points), **CP** (capacity points), **JP** (job points) and **EP** (exemplar points), plus **Gil** and the game's currencies (Domain Points, Moogle Segments, Conquest Points for each nation, Valor, Assault Points (each area on its own, or "All assault areas"), Chocobucks (each nation on its own, or "All chocobucks"), Legion Points, Nyzul Tokens, Op Credits, Zeni, Scyld, Ballista, Sparks of Eminence, Imperial Standing and its accolades, Therion Ichor, Allied Notes, Cruor, Unity Accolades, Bayld, Obsidian Fragments, Mweya Plasm Corpuscles, Escha Silt and Beads, Potpourri, Gallimaufry, Hallmarks, Badges of Gallantry, Temenos and Apollyon Units). A separate window shows the **pinned** items (default XP, LP, MP, CP, JP, EP) with **Gained**, **Spent** and the rate **per hour**; pin or unpin items in the settings window, Rewards tab, or with `//tt rewards pin <item>`.
+
+- **Session:** starts when Tally loads. `//tt rewards reset` clears only the rewards; `//tt reset` clears the rewards and the combat data together.
+- **Gained and spent are kept apart.** Every time a currency (or Gil) is read, a rise counts as gained and a fall as spent, so buying something with silt does not hide what you earned. The window, the report and the csv show gained, spent and net. If you gain and spend between two reads, only the difference is seen.
+- **XP, LP, CP, EP** are counted from the game's own action messages (packets 0x029 and 0x02D, the way the PointWatch addon reads them), for your character only.
+- **MP and JP are whole numbers.** 10,000 limit points make one merit point and 30,000 capacity points make one job point, so MP and JP count only completed points (rounded down). Tally uses the larger of the real increase in the game's merit and job point numbers (packet 0x063) and the points implied by the LP and CP gained, counting from where you started when that is known.
+- **At the caps** (75 merit points, 500 job points per job) the limit and capacity points still roll over but no point is gained, so MP and JP stay at what the game really gave you.
+- **Conquest points** show only your own nation (you can only earn them for that one).
+- **Currency chat lines** that carry the new balance ("gains potpourri for a total of 93,839!", "you receive 100 sparks of eminence, and now possess a total of ...") are used as an exact read, so those currencies update without asking the game.
+- **Rates:** per hour for everything, EP included, from the time Tally has been loaded (use `//tt rewards reset` to start the clock again).
+- **Gil** is read from your inventory every couple of seconds. **Sparks** (0x110) and **Unity accolades** (0x061) arrive on their own.
+- **Other currencies** come from the game's two currency lists, the same ones the Currencies menus use. Tally asks the game for them with the **[Refresh]** button or `//tt rewards refresh`; the first read sets the starting point, so press it once before you start. `//tt rewards auto on` also asks after reward lines and when you zone (at most once every 10 seconds, however many lines arrive). It is **off** by default while this is tested.
+- **Report / export:** `//tt rewards report [party|ls|ls2|say|alliance|me]` posts the pinned items to chat; `//tt rewards save [name]` writes every tracked item to `data/export/rewards_<name>.csv`. The window has [Report] and [Save file] buttons too (the report goes to the channel chosen on the Report tab).
+- **Panel columns:** XP, LP, MP, CP, JP and EP can also be switched on as columns (`//tt cols on rewards`, or the Rewards chip); only your own row has numbers.
+- **Probe log:** `//tt rewards probe on` writes `data/tally_rewards_probe.log`: every message and packet that changed a number, every currency read with what changed, requests sent, reward-looking chat lines, and any currency label Tally did not recognise. Send that file if a number looks wrong or a currency is missing.
+
+Commands: `//tt rewards [open|close|reset|refresh|report [channel]|save [name]|auto on|off|probe on|off|labels|pin <item>|unpin <item>|list]` (`labels` writes every name in the game's currency lists, tracked or not, to `data/tally_currencies.log`)
 
 ## Not done yet
 - Drag-to-reorder in the settings window: this build uses the `[^]` `[v]` arrows.

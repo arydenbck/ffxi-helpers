@@ -7,6 +7,7 @@ local Frame = require('frame')
 local metrics = require('metrics')
 local report = require('report')
 local help = require('help')
+local rewards = require('rewards')
 
 local W = 30            -- characters per line, borders included
 local CONTENT = 26      -- characters between the borders
@@ -17,6 +18,7 @@ local hframe, hkey        -- the column help tooltip and the column it is showin
 local hline, hlineh      -- the settings line it is level with, and the line height
 local place_help
 local page = 1
+local rpage = 1       -- page of the Rewards tab list
 local pending = false     -- opened with no saved position and not yet placed
 local drag               -- { dx, dy } while the window is being dragged
 local is_open = false
@@ -24,7 +26,7 @@ local lines, zones = {}, {}
 
 -- Column groups shown as chips (key into metrics.groups, label)
 ui.CHIPS = { { 'accuracy', 'Accuracy' }, { 'multi', 'Multi' }, { 'taken', 'Taken' }, { 'healing', 'Healing' },
-             { 'mbsc', 'MB/SC' }, { 'share', 'Share' }, { 'ttws', 'TTWS' }, { 'sources', 'Sources' } }
+             { 'mbsc', 'MB/SC' }, { 'share', 'Share' }, { 'ttws', 'TTWS' }, { 'sources', 'Sources' }, { 'rewards', 'Rewards' } }
 
 -- A group is on when every one of its columns is on.
 function ui.group_on(s, name)
@@ -83,7 +85,7 @@ function ui.layout(s, pg, mode)
     if pg < 1 then pg = 1 end
     add(fit('Tally settings', 23) .. '[X]', { { 23, 25, 'close' } })
     add('')
-    chip_rows({ { 'Columns', mode == 'cols', 'tab', 'cols' }, { 'Report', mode == 'report', 'tab', 'report' } })
+    chip_rows({ { 'Columns', mode == 'cols', 'tab', 'cols' }, { 'Report', mode == 'report', 'tab', 'report' }, { 'Rewards', mode == 'rewards', 'tab', 'rewards' } })
     add('')
     if mode == 'report' then
         local rp = s.report or {}
@@ -118,6 +120,34 @@ function ui.layout(s, pg, mode)
                 { { 0, 9, 'tload', tpl.name }, { 11, 15, 'trun', tpl.name }, { 17, 23, 'tdel', tpl.name } })
             decor[#decor + 1] = { line, 0, CONTENT - 1, 'stripe', i % 2 == 0 }
         end
+        return out, zs, pg, decor
+    end
+    if mode == 'rewards' then
+        local rs = s.rewards or {}
+        local all = rewards.all()
+        local per = ui.PER_PAGE
+        local pgs = math.max(1, math.ceil(#all / per))
+        if rpage > pgs then rpage = pgs end
+        if rpage < 1 then rpage = 1 end
+        add(fit('[Open window]', 14), { { 0, 12, 'ropen' } })
+        add('')
+        add(fit('Auto-read currencies', 21) .. (rs.auto and '[x]' or '[ ]'), { { 0, 24, 'rauto' } })
+        add(fit('Probe log', 21) .. (rs.probe and '[x]' or '[ ]'), { { 0, 24, 'rprobe' } })
+        add('')
+        local ln = add(fit('Pinned items', 14) .. fit(string.format('[<] %d/%d [>]', rpage, pgs), 12), { { 14, 16, 'rprev' }, { 22, 24, 'rnext' } })
+        decor[#decor + 1] = { ln, 0, 13, 'label' }
+        local n = 0
+        for i = (rpage - 1) * per + 1, math.min(#all, rpage * per) do
+            local d = all[i]
+            local on = rewards.is_pinned(rs.pins, d[1])
+            n = n + 1
+            local line = add(fit(d[2], 22) .. (on and '[x]' or '[ ]'), { { 0, 25, 'rpin', d[1] } })
+            decor[#decor + 1] = { line, 0, CONTENT - 1, 'stripe', n % 2 == 0 }
+            if not on then decor[#decor + 1] = { line, 0, 0, 'dim' } end
+        end
+        add('')
+        label('x = shown in the Rewards window')
+        label('//tt rewards for the commands')
         return out, zs, pg, decor
     end
     add(' Group by party   ', { { 0, 17, 'party' } })
@@ -198,7 +228,7 @@ local function redraw()
         elseif dim[i] then l = '\\cs(120,126,140)' .. l .. '\\cr'
         elseif label[i] then l = '\\cs(150,165,200)' .. l .. '\\cr'
         else
-            l = l:gsub('%[Save%]', '\\cs(80,220,80)[Save]\\cr', 1):gsub('%[Reset%]', '\\cs(235,70,70)[Reset]\\cr', 1):gsub('%[Run%]', '\\cs(80,220,80)[Run]\\cr', 1):gsub('%[Del%]', '\\cs(235,70,70)[Del]\\cr', 1):gsub('%[Sure%?%]', '\\cs(255,160,60)[Sure?]\\cr', 1):gsub('%[Send%]', '\\cs(80,220,80)[Send]\\cr', 1):gsub('%[Save file%]', '\\cs(120,190,255)[Save file]\\cr', 1)
+            l = l:gsub('%[Save%]', '\\cs(80,220,80)[Save]\\cr', 1):gsub('%[Reset%]', '\\cs(235,70,70)[Reset]\\cr', 1):gsub('%[Open window%]', '\\cs(120,190,255)[Open window]\\cr', 1):gsub('%[Run%]', '\\cs(80,220,80)[Run]\\cr', 1):gsub('%[Del%]', '\\cs(235,70,70)[Del]\\cr', 1):gsub('%[Sure%?%]', '\\cs(255,160,60)[Sure?]\\cr', 1):gsub('%[Send%]', '\\cs(80,220,80)[Send]\\cr', 1):gsub('%[Save file%]', '\\cs(120,190,255)[Save file]\\cr', 1)
         end
         shown[i] = l
     end
@@ -341,6 +371,17 @@ local function do_action(action, key)
         if #keys == 0 then keys = { key } end                    -- never an empty report
         settings.report.values = report.values_string(keys); redraw(); return
     end
+    if action == 'rprev' then rpage = rpage - 1; redraw(); return end
+    if action == 'rnext' then rpage = rpage + 1; redraw(); return end
+    if action == 'rpin' then
+        settings.rewards = settings.rewards or {}
+        settings.rewards.pins = rewards.toggle_pin(settings.rewards.pins or rewards.DEFAULT_PINS, key)
+        if hooks.rewards_changed then hooks.rewards_changed() end
+        redraw(); return
+    end
+    if action == 'rauto' then settings.rewards.auto = not settings.rewards.auto; redraw(); return end
+    if action == 'rprobe' then settings.rewards.probe = not settings.rewards.probe; if hooks.rewards_probe then hooks.rewards_probe() end redraw(); return end
+    if action == 'ropen' then if hooks.rewards_open then hooks.rewards_open() end return end
     if action == 'rsend' then ui.status = hooks.report_send and hooks.report_send() or ''; redraw(); return end
     if action == 'rsave' then ui.status = hooks.report_save and hooks.report_save() or ''; redraw(); return end
     if action == 'party' then

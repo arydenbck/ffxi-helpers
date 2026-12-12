@@ -179,7 +179,7 @@ local acc = find_line('Accuracy')
 eq(acc ~= nil, true, 'Accuracy chip is in the window')
 local function green_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 80 and o.g == 170 and o.b == 90 and o.shown then n = n + 1 end end return n end
 local function grey_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 60 and o.g == 64 and o.b == 76 and o.shown then n = n + 1 end end return n end
-eq(green_chips(), 1, 'only the Columns tab is green to start with'); eq(grey_chips(), #ui.CHIPS + 2, 'every group chip, Group by party and the Report tab are grey blocks')
+eq(green_chips(), 1, 'only the Columns tab is green to start with'); eq(grey_chips(), #ui.CHIPS + 3, 'every group chip, Group by party and the Report and Rewards tabs are grey blocks')
 local ccx, ccy = cell(acc, 3); local chip; for _, o in ipairs(imgs) do if o.r == 60 and o.shown and ccx >= o.x and ccx <= o.x + o.w and ccy >= o.y and ccy <= o.y + o.h then chip = o end end
 eq(chip ~= nil, true, 'a block sits behind the Accuracy label')
 eq(click(acc, 3), true, 'chip click consumed')

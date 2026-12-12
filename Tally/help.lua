@@ -36,6 +36,13 @@ help.entries = {
     acc_on   = { 'Off hand swings', 'Number of off hand swings counted.' },
     acc_rng  = { 'Ranged accuracy', 'Ranged attacks that hit (crits included), out of all ranged attacks.' },
     acc_rn   = { 'Ranged attacks', 'Number of ranged attacks counted.' },
+    -- rewards (your own row only)
+    rxp      = { 'Experience gained', 'Experience points you gained below level 99 since Tally loaded or the last reset. Only your own row has a number; see //tt rewards for the full list.' },
+    rlp      = { 'Limit points gained', 'Limit points you gained at level 99 since Tally loaded or the last reset. Every 10,000 become a merit point. Your own row only.' },
+    rcp      = { 'Capacity points gained', 'Capacity points you gained since Tally loaded or the last reset. Your own row only.' },
+    rjp      = { 'Job points gained', 'Whole job points you gained since Tally loaded or the last reset (30,000 capacity points each). Your own row only.' },
+    rmp      = { 'Merit points gained', 'Whole merit points you gained since Tally loaded or the last reset (10,000 limit points each). Your own row only.' },
+    rep      = { 'Exemplar points gained', 'Exemplar points you gained since Tally loaded or the last reset. Your own row only.' },
     -- multi-attack, main hand
     m_rnds   = { 'Main hand rounds', 'Attack rounds counted for the multi-attack rates. Weapon skill rounds and the round that killed the enemy are left out.' },
     m_da     = { 'Main hand double attack', 'How often a main hand round became a double attack, among rounds that were not already a triple or quad.' },

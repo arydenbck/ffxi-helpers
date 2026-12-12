@@ -314,6 +314,19 @@ local extra3 = {
 }
 for _, c in ipairs(extra3) do metrics.columns[#metrics.columns + 1] = c end
 
+-- ---- Rewards columns (hidden by default): what you gained this session, shown on your own row only ----
+local rewards = require('rewards')
+local function reward_col(key) return function(r) return rewards.cell(key, r.key) end end
+local extra4 = {
+    { 'rxp', 'XP',  7, reward_col('xp'), true },
+    { 'rlp', 'LP',  7, reward_col('lp'), true },
+    { 'rmp', 'MP',  5, reward_col('mp'), true },
+    { 'rcp', 'CP',  7, reward_col('cp'), true },
+    { 'rjp', 'JP',  6, reward_col('jp'), true },
+    { 'rep', 'EP',  7, reward_col('ep'), true },
+}
+for _, c in ipairs(extra4) do metrics.columns[#metrics.columns + 1] = c end
+
 -- Named groups for //tally cols, //tally accuracy and //tally multi.
 metrics.groups = {
     sources  = { 'melee', 'ranged', 'ws', 'spell', 'mb', 'ja', 'sc', 'add', 'spike', 'counter', 'kick' },
@@ -323,6 +336,7 @@ metrics.groups = {
     mbsc     = { 'mbmax', 'mbavg', 'scmax', 'scavg' },
     ttws     = { 'ttws' },
     share    = { 'pmelee', 'pws', 'psc', 'pspell', 'pmagic' },
+    rewards  = { 'rxp', 'rlp', 'rmp', 'rcp', 'rjp', 'rep' },
     multi    = { 'm_rnds', 'm_da', 'm_ta', 'm_qa', 'm_avg', 'o_rnds', 'o_da', 'o_ta', 'o_qa', 'o_avg' },
 }
 

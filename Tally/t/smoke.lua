@@ -148,4 +148,55 @@ cmd('export', 'smoketest', 'csv'); cmd('reset'); cmd('import', 'smoketest'); tic
 assert(panel.text:find('90') and panel.text:find('paused'), 'import restores data, clock paused: ' .. panel.text)
 cmd('import', '../bad'); cmd('import', 'nope'); cmd('export', 'x')
 os.remove('./data/export/smoketest.csv')
+
+-- ---- rewards: packets (PointWatch's), currency lists, gil, the window, commands, reset ----
+do
+  local R = require('rewards')
+  local ru = require('rewards_ui')
+  local gil = 1000
+  windower.ffxi.get_player = function() return { id = 1, name = 'A', main_job_full = 'Ninja' } end
+  windower.ffxi.get_items = function() return { gil = gil } end
+  tick()
+  local n0 = #boxes
+  handlers['incoming chunk'](0x02D, { ['Param 1'] = 1500, Message = 8 })
+  handlers['incoming chunk'](0x02D, { ['Param 1'] = 40, Message = 718 })
+  handlers['incoming chunk'](0x029, { ['Param 1'] = 20000, Message = 371, Target = 1 })
+  assert(R.core('xp') == 1500 and R.core('cp') == 40 and R.core('lp') == 20000, 'packet messages counted: ' .. R.core('xp') .. ' ' .. R.core('lp'))
+  assert(R.value('mp') == 2, 'two merit points from 20,000 limit points')
+  handlers['incoming chunk'](0x063, { ['Limit Points'] = 0, ['Merit Points'] = 5 })
+  handlers['incoming chunk'](0x061, { ['Unity Points'] = 10 }); handlers['incoming chunk'](0x110, { ['Sparks Total'] = 500 })
+  handlers['incoming chunk'](0x113, { Cruor = 100, Bayld = 50, ['Conquest Points (Windurst)'] = 10 })
+  handlers['incoming chunk'](0x113, { Cruor = 130, Bayld = 50, ['Conquest Points (Windurst)'] = 10 })
+  assert(R.rows('cruor')[1].value == 30, 'currency gain from two packets')
+  gil = 1000; now = now + 5; tick(); gil = 1600; now = now + 5; tick(); gil = 1300; now = now + 5; tick()
+  local g = R.rows('gil')[1]; assert(g.value == 600 and g.spent == 300 and g.net == 300, 'gil gained/spent/net: ' .. tostring(g.value) .. '/' .. tostring(g.spent))
+  cmd('rewards', 'pin', 'cruor'); assert(chat[#chat]:find('pinned'), 'pin: ' .. chat[#chat])
+  cmd('rewards', 'pin', 'gil')
+  cmd('rewards'); assert(ru.is_open(), 'window opens'); tick()
+  local win
+  for i = n0 + 1, #boxes do if boxes[i].text:find('Rewards', 1, true) and boxes[i].text:find('Gained', 1, true) then win = boxes[i] end end
+  assert(win, 'rewards window text exists')
+  local pt = plain(win.text)
+  assert(pt:find('Experience') and pt:find('%+1,500') and pt:find('Cruor') and pt:find('%+30') and pt:find('Gil') and pt:find('Limit points') and pt:find('Merit points'), 'window shows gains: ' .. pt)
+  assert(pt:find('Spent') and pt:find('%[Refresh%]') and pt:find('%[Reset%]') and pt:find('%[Report%]'), 'window has its buttons')
+  cmd('rewards', 'report', 'me'); assert(chat[#chat]:find('showed') or chat[#chat]:find('queued'), 'report: ' .. chat[#chat])
+  local shown = false; for _, c in ipairs(chat) do if c:find('Experience %+1,500') then shown = true end end
+  local gilshown = false; for _, c in ipairs(chat) do if c:find('Gil %+600 %(spent 300%)') then gilshown = true end end; assert(gilshown, 'gil gained and spent in the report')
+  assert(shown, 'the report text reached the chat')
+  cmd('rewards', 'save', 'smk'); assert(chat[#chat]:find('saved rewards_smk.csv'), 'save: ' .. chat[#chat]); os.remove('./data/export/rewards_smk.csv')
+  cmd('rewards', 'refresh'); assert(chat[#chat], 'refresh runs')
+  cmd('rewards', 'labels'); assert(chat[#chat]:find('wrote %d+ lines'), 'labels: ' .. chat[#chat]); os.remove('./data/tally_currencies.log')
+  cmd('rewards', 'probe', 'on'); handlers['incoming chunk'](0x02D, { ['Param 1'] = 5, Message = 809 }); cmd('rewards', 'probe', 'off')
+  local pf = io.open('./data/tally_rewards_probe.log'); assert(pf, 'probe file written'); local pb = pf:read('*a'); pf:close(); os.remove('./data/tally_rewards_probe.log')
+  assert(pb:find('+5 ep', 1, true), 'probe has the counted message: ' .. pb)
+  cmd('rewards', 'auto', 'on'); handlers['incoming text']('A obtains 100 Bayld.'); tick(); tick(); cmd('rewards', 'auto', 'off')
+  cmd('rewards', 'reset'); assert(R.core('xp') == 0 and R.rows('cruor')[1].value == 0 and R.rows('gil')[1].value == 0, 'rewards reset')
+  handlers['incoming chunk'](0x02D, { ['Param 1'] = 10, Message = 8 }); cmd('reset'); assert(R.core('xp') == 0, '//tt reset clears the rewards too')
+  handlers['incoming chunk'](0x02D, { ['Param 1'] = 10, Message = 8 }); cmd('rewards', 'bogus'); cmd('rewards', 'list'); cmd('rewards', 'close')
+  assert(not ru.is_open(), 'window closes')
+  -- columns: your own row only
+  cmd('cols', 'on', 'rxp'); handlers['incoming chunk'](0x02D, { ['Param 1'] = 77, Message = 105 })
+  handlers['action']({ actor_id = 1, category = 1, targets = { { id = 100, actions = { { message = 1, param = 90, animation = 0 } } } } }); tick()
+  assert(plain(panel.text):find('87'), 'xp column shows on my row: ' .. plain(panel.text)); cmd('cols', 'off', 'rxp')
+end
 print('SMOKE OK')

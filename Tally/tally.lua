@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.6.10'
+_addon.version  = '0.7.5'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -18,6 +18,8 @@ local hud      = require('hud')
 local snapshot = require('snapshot')
 local ui       = require('ui')
 local report   = require('report')
+local rewards  = require('rewards')
+local rewards_ui = require('rewards_ui')
 
 local defaults = {
     visible = true,
@@ -39,6 +41,7 @@ local defaults = {
     icon = 'image',       -- gear in the header: 'image' (icon.png) or 'text' (a * in the header; use if the image shows behind the panel)
     order = '',           -- comma-separated column keys in the order to show them (set from the settings window)
     gap = 5,
+    rewards = { pins = 'xp,lp,mp,cp,jp,ep', auto = false, probe = false, x = -1, y = -1 },   -- //tt rewards: pinned list, automatic currency reads, probe log, window position
     debug = false,        -- new and untested: off until asked for
     hud = {
         pos = { x = 100, y = 200 },
@@ -106,6 +109,7 @@ local function hud_report_save(name, fmt, keys)
     return 'saved ' .. short, path
 end
 
+local apply_probe          -- set in the rewards section below
 ui.init(settings, {
     template_run = function(name)
         local keys, limit = report.template_keys(settings.templates, name)
@@ -122,6 +126,9 @@ ui.init(settings, {
     report_save = function() return hud_report_save() end,
     panel_rect = hud.panel_rect,
     refresh = function() store.mark_dirty(); hud.force() end,
+    rewards_changed = function() store.mark_dirty() end,
+    rewards_probe = function() apply_probe() end,
+    rewards_open = function() rewards_ui.open() end,
     save = function() config.save(settings); windower.add_to_chat(207, '[Tally] settings saved') end,
     screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
     screen_width = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_x_res end,
@@ -130,6 +137,7 @@ store.mark_dirty()   -- draw the empty panel on the first frame
 
 local paused = false
 local last_tick = 0
+local last_gil = -10
 local cnt = { actions = 0, engaged = 0 }
 local last_beat, last_beat_sig = 0, ''
 
@@ -223,6 +231,65 @@ local function job_name(v)
     return v
 end
 
+-- ---- rewards (//tt rewards) ----
+settings.rewards = settings.rewards or {}
+settings.rewards.pins = settings.rewards.pins or rewards.DEFAULT_PINS
+if settings.rewards.pins == rewards.OLD_DEFAULT_PINS then settings.rewards.pins = rewards.DEFAULT_PINS end   -- 0.7.0 default gained LP
+local PROBE_FILE = windower.addon_path .. 'data/tally_rewards_probe.log'
+local function probe_sink(line)
+    local f = io.open(PROBE_FILE, 'a')
+    if f then f:write(line .. '\n'); f:close() end
+end
+apply_probe = function()
+    if settings.rewards.probe then windower.create_dir(windower.addon_path .. 'data'); rewards.set_sink(probe_sink) else rewards.set_sink(nil) end
+end
+apply_probe()
+-- Ask the game for the two currency lists (what the Currencies and Currencies 2 menus send); the answers arrive as 0x113 and 0x118.
+local function rewards_request()
+    if not packets_ok then return false end
+    local ok = pcall(function()
+        packets.inject(packets.new('outgoing', 0x10F))
+        packets.inject(packets.new('outgoing', 0x115))
+    end)
+    rewards.note('request', ok and 'asked the game for the currency lists (0x10F, 0x115)' or 'could not send the request')
+    return ok
+end
+local function rewards_title() return 'Tally Rewards ' .. metrics.fmt_time(rewards.elapsed()) end
+local function rewards_report(o)
+    o = o or {}
+    local ch = o.channel or settings.report.channel
+    if not report.CHANNELS[ch] then ch = 'me' end
+    local lines = rewards.chat_lines(settings.rewards.pins, rewards_title(), report.MAX_LINE)
+    local n = report.post(ch, lines, o.tell)
+    return string.format('%s %d line%s to %s', report.CHANNELS[ch][1] and 'queued' or 'showed', n, n == 1 and '' or 's', o.tell and ('tell ' .. o.tell) or report.CHANNELS[ch][2])
+end
+local function rewards_save(name)
+    windower.create_dir(windower.addon_path .. 'data'); windower.create_dir(windower.addon_path .. 'data/export')
+    name = (name and name:match('^[%w_%-]+$')) and name or os.date('%Y%m%d_%H%M%S')
+    local n, err = rewards.csv(windower.addon_path .. 'data/export/rewards_' .. name .. '.csv', _addon.version)
+    if not n then return 'save failed: ' .. tostring(err) end
+    return 'saved rewards_' .. name .. '.csv (' .. n .. ' items)'
+end
+local function rewards_refresh()
+    if rewards.manual_due(os.clock()) then return rewards_request() and 'asked the game for the currency lists' or 'could not ask the game' end
+    return 'wait a second, then try again'
+end
+rewards_ui.init(settings, {
+    panel_rect = hud.panel_rect,
+    screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
+    screen_width = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_x_res end,
+    refresh = rewards_refresh,
+    reset = function() rewards.reset(); return 'rewards cleared' end,
+    report = function() return rewards_report() end,
+    save = function() return rewards_save() end,
+    opened = function() if settings.rewards.auto then rewards.trigger(os.clock(), 'window opened') end end,
+})
+
+windower.register_event('incoming text', function(original)
+    if rewards.chat(original) then rewards_ui.refresh() end
+    if settings.rewards.auto and rewards.looks_like_reward(original) then rewards.trigger(os.clock(), 'chat line') end
+end)
+
 windower.register_event('incoming chunk', function(id, data)
     if id == 0x0DD and packets_ok then           -- party member update: carries main and sub job
         local ok, p = pcall(packets.parse, 'incoming', data)
@@ -250,15 +317,45 @@ windower.register_event('incoming chunk', function(id, data)
         end
         return
     end
+    if (id == 0x113 or id == 0x118) and packets_ok then   -- the currency lists (Currencies, Currencies 2)
+        local ok, p = pcall(packets.parse, 'incoming', data)
+        if ok and p then
+            rewards.snapshot(p, id)
+            rewards_ui.refresh()
+        end
+        return
+    end
     if id == 0x0C8 and packets_ok then            -- alliance update: kept for //tt dump
         local ok, p = pcall(packets.parse, 'incoming', data)
         if ok and p then remember_packet(0x0C8, p) end
         return
     end
-    if id ~= 0x029 or paused or not packets_ok then return end
+    if id == 0x02D and packets_ok then            -- kill messages: experience, limit, capacity and exemplar points (as PointWatch reads them)
+        local ok, p = pcall(packets.parse, 'incoming', data)
+        if ok and p and rewards.exp_msg(p['Param 1'], p['Message'], '0x02D') then rewards_ui.refresh() end
+        return
+    end
+    if id == 0x061 and packets_ok then            -- character stats: Unity points, current exemplar points
+        local ok, p = pcall(packets.parse, 'incoming', data)
+        if ok and p then rewards.stats_packet(p) end
+        return
+    end
+    if id == 0x063 and packets_ok then            -- merit points, limit points, job and capacity points
+        local ok, p = pcall(packets.parse, 'incoming', data)
+        if ok and p then rewards.points_packet(p) end
+        return
+    end
+    if id == 0x110 and packets_ok then            -- sparks of eminence
+        local ok, p = pcall(packets.parse, 'incoming', data)
+        if ok and p then rewards.sparks_packet(p) end
+        return
+    end
+    if id ~= 0x029 or not packets_ok then return end
     local ok, p = pcall(packets.parse, 'incoming', data)
     if not ok or not p then return end
     local m = p['Message']
+    if rewards.MESSAGES[m] then rewards.exp_msg(p['Param 1'], m, '0x029') end
+    if paused then return end
     if m == 6 or m == 20 then
         local target = p['Target']
         if target and target ~= 0 then store.kill(target) end
@@ -266,13 +363,21 @@ windower.register_event('incoming chunk', function(id, data)
 end)
 
 windower.register_event('prerender', function()
-    hud.frame_tick(); ui.tick()
+    hud.frame_tick(); ui.tick(); rewards_ui.tick()
     local now = os.clock()
     report.pump(now)
+    if settings.rewards.auto and rewards.due(now) then rewards_request() end
     if now - last_tick < 0.5 then return end
     last_tick = now
     local me = windower.ffxi.get_player() or {}
     hud.self_id = hud.self_id or me.id
+    rewards.set_self(me.name, me.id, me.main_job_full, me.nation)
+    if now - last_gil >= 2 then                        -- gil: read from the inventory every couple of seconds
+        last_gil = now
+        local ok, items = pcall(windower.ffxi.get_items)
+        if ok and type(items) == 'table' and type(items.gil) == 'number' then rewards.gil(items.gil) end
+    end
+    rewards_ui.refresh()
     if me.id and roster.set_job(me.id, me.main_job, me.sub_job) then
         store.mark_dirty()
         if roster.jobs_dirty then roster.jobs_dirty = false; settings.jobs = roster.jobs_string(); config.save(settings) end
@@ -297,7 +402,10 @@ local function reload_roster()
     hud.self_id = p and p.id or nil
 end
 
-windower.register_event('zone change', function() reload_roster() end)
+windower.register_event('zone change', function()
+    reload_roster()
+    if settings.rewards.auto then rewards.trigger(os.clock(), 'zone change') end
+end)
 windower.register_event('login', reload_roster)
 windower.register_event('logout', function() hud.self_id = nil end)
 windower.register_event('load', function()
@@ -313,15 +421,17 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
     if mtype == 0 then                                      -- moved
         if drag then hud.move(x - drag.dx, y - drag.dy); return true end
         if ui.drag(x, y) then return true end
+        if rewards_ui.drag(x, y) then return true end
         hud.hover(x, y)
         ui.hover(x, y)
         return
     end
-    local over = settings.visible and (hud.contains(x, y) or ui.contains(x, y))
+    local over = (settings.visible and (hud.contains(x, y) or ui.contains(x, y))) or rewards_ui.contains(x, y)
     if mtype == 1 then                                      -- left button pressed
         if blocked then return end
         if hud.icon_hit(x, y) then ui.toggle(); swallow[1] = true; return true end
         if ui.is_open() and ui.click(x, y) then swallow[1] = true; return true end
+        if rewards_ui.is_open() and rewards_ui.click(x, y) then swallow[1] = true; return true end
         if settings.visible and hud.contains(x, y) then
             local px, py = hud.panel_rect()
             drag = { dx = x - px, dy = y - py }
@@ -331,6 +441,7 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
     elseif mtype == 2 then                                  -- left button released
         if drag then drag = nil; config.save(settings) end
         if ui.release() then config.save(settings); swallow[1] = nil; return true end
+        if rewards_ui.release() then config.save(settings); swallow[1] = nil; return true end
         if swallow[1] then swallow[1] = nil; return true end
     elseif mtype == 3 or mtype == 5 then                    -- right / middle pressed over the panel or window: not for the game
         if over and not blocked then swallow[mtype] = true; return true end
@@ -345,6 +456,7 @@ end)
 windower.register_event('unload', function()
     config.save(settings)
     ui.destroy()
+    rewards_ui.destroy()
     hud.destroy()
 end)
 
@@ -389,6 +501,7 @@ local function help()
     say('//tt alpha <0-255>         background opacity (now %d)', settings.hud.bg.alpha or 225)
     say('//tt cols on|off <names>   //tt pos <x> <y>   //tt show   //tt hide')
     say('//tt export [name] csv   //tt import <name>   (full-precision test data)')
+    say('//tt rewards   gains this session (XP, CP, JP, MP, EP and currencies): //tt rewards help')
     say('//tt reset   //tt pause   //tt debug on|off')
 end
 
@@ -571,14 +684,14 @@ windower.register_event('addon command', function(cmd, ...)
     elseif cmd == 'size' or cmd == 'textsize' then
         local n = tonumber(args[1])
         if n and n >= 6 and n <= 32 then
-            n = math.floor(n); settings.hud.text.size = n; hud.set_size(n); ui.set_size(n)
+            n = math.floor(n); settings.hud.text.size = n; hud.set_size(n); ui.set_size(n); rewards_ui.set_size(n)
             if (args[2] or ''):lower() == 'all' then config.save(settings, 'all'); say('text size %d (global default; per-character differences cleared)', n)
             else config.save(settings); say('text size %d', n) end
         else say('//tt size <6-32>   text size (now %d)', settings.hud.text.size or 12) end
     elseif cmd == 'alpha' or cmd == 'opacity' then
         local n = tonumber(args[1])
         if n and n >= 0 and n <= 255 then
-            n = math.floor(n); settings.hud.bg.alpha = n; hud.set_alpha(n); ui.set_alpha(n); config.save(settings)
+            n = math.floor(n); settings.hud.bg.alpha = n; hud.set_alpha(n); ui.set_alpha(n); rewards_ui.set_alpha(n); config.save(settings)
             say('background opacity %d (0 clear, 255 solid)', n)
         else say('//tt alpha <0-255>   background opacity (now %d)', settings.hud.bg.alpha or 225) end
     elseif cmd == 'icon' then
@@ -646,15 +759,63 @@ windower.register_event('addon command', function(cmd, ...)
         end
         say('columns on: %s', table.concat(shown, ' '))
         say('all columns: %s', table.concat(names, ' '))
-        say('groups: sources accuracy multi taken healing mbsc share ttws')
+        say('groups: sources accuracy multi taken healing mbsc share ttws rewards')
         say('//tt cols on|off <names or groups or all>   //tt cols default')
+    elseif cmd == 'rewards' or cmd == 'reward' then
+        local sub = args[1] and args[1]:lower()
+        if not sub or sub == 'open' or sub == 'toggle' or sub == 'show' then
+            if sub == 'open' or sub == 'show' then rewards_ui.open() else rewards_ui.toggle() end
+        elseif sub == 'close' or sub == 'hide' then rewards_ui.close()
+        elseif sub == 'reset' then rewards.reset(); rewards_ui.refresh(); say('rewards cleared (combat data kept; //tt reset clears both)')
+        elseif sub == 'refresh' then say('%s', rewards_refresh())
+        elseif sub == 'report' then
+            local ch = args[2] and report.channel(args[2]:lower())
+            if args[2] and not ch then say('report to: %s', table.concat(report.CHANNEL_ORDER, ' ')) else say('%s', rewards_report({ channel = ch })) end
+        elseif sub == 'labels' then
+            local lines = rewards.labels_report()
+            if #lines == 0 then say('%s', rewards_refresh()); say('no currency list read yet: run //tt rewards labels again in a second')
+            else
+                windower.create_dir(windower.addon_path .. 'data')
+                local f = io.open(windower.addon_path .. 'data/tally_currencies.log', 'w')
+                if f then
+                    f:write('Tally ' .. _addon.version .. ' currency labels, ' .. os.date('%Y-%m-%d %H:%M:%S') .. '\n')
+                    for _, l in ipairs(lines) do f:write(l .. '\n') end
+                    f:close(); say('wrote %d lines to addons/Tally/data/tally_currencies.log', #lines)
+                else say('could not write the file') end
+            end
+        elseif sub == 'save' or sub == 'export' then say('%s', rewards_save(args[2]))
+        elseif sub == 'auto' then
+            settings.rewards.auto = onoff(args[2] and args[2]:lower(), settings.rewards.auto); config.save(settings)
+            say('automatic currency reads %s (asks the game for the currency lists after reward lines and zoning, at most every 10 s)', settings.rewards.auto and 'on' or 'off')
+        elseif sub == 'probe' then
+            settings.rewards.probe = onoff(args[2] and args[2]:lower(), settings.rewards.probe); config.save(settings); apply_probe()
+            if settings.rewards.probe then
+                for _, l in ipairs(rewards.summary()) do rewards.note('state', l) end
+                say('probe log on: addons/Tally/data/tally_rewards_probe.log (chat lines that look like rewards, currency packets, requests)')
+            else say('probe log off') end
+        elseif sub == 'pin' or sub == 'unpin' then
+            local key = args[2] and args[2]:lower()
+            if not (key and rewards.def(key)) then
+                local ks = {}; for _, d in ipairs(rewards.all()) do ks[#ks + 1] = d[1] end
+                say('//tt rewards pin <item>: %s', table.concat(ks, ' '))
+            else
+                local on = rewards.is_pinned(settings.rewards.pins, key)
+                if (sub == 'pin') == on then say('%s is already %s', key, on and 'pinned' or 'not pinned')
+                else settings.rewards.pins = rewards.toggle_pin(settings.rewards.pins, key); config.save(settings); rewards_ui.refresh(); say('%s %s', key, on and 'unpinned' or 'pinned') end
+            end
+        elseif sub == 'list' or sub == 'status' then
+            say('pinned: %s', settings.rewards.pins ~= '' and settings.rewards.pins or '(none)')
+            for _, l in ipairs(rewards.summary()) do say('%s', l) end
+        else
+            say('//tt rewards [open|close|reset|refresh|report [channel]|save [name]|auto on|off|probe on|off|labels|pin <item>|unpin <item>|list]')
+        end
     elseif cmd == 'show' then hud.show(); store.mark_dirty(); hud.force()
     elseif cmd == 'hide' then hud.hide()
     elseif cmd == 'reset' then
         local n = 0
         for _ in pairs(store.players()) do n = n + 1 end
-        store.reset(); hud.force()
-        say('cleared %d players (all views share the same data)', n)
+        store.reset(); hud.force(); rewards.reset()
+        say('cleared %d players and the rewards (//tt rewards reset clears only the rewards)', n)
         log('reset: cleared %d players', n)
     elseif cmd == 'pause' then
         paused = not paused
