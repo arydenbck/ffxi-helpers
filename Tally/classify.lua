@@ -4,7 +4,7 @@
 -- Event shapes:
 --   { t='swing', actor=id, hand='main'|'off'|'ranged', result='hit'|'crit'|'miss', dmg=n }
 --   { t='round', actor=id, hand=..., n=swings, target=enemy id }
---   { t='ws',    actor=id, id=wsid, name=s, hits=entries (misses included), landed=entries that hit, dmg=n }
+--   { t='ws',    actor=id, id=wsid, name=s, hits=entries, dmg=n }
 --   { t='dmg',   actor=id, line='ja'|'spell'|'mb'|'sc'|'add'|'spike'|'counter'|'kick', key=s, dmg=n }
 --   { t='taken', actor=victim id, dmg=n }   an ally took damage from a non-ally
 --   { t='avoid', actor=victim id }          an ally avoided an attack (miss, dodge, parry, shadow)
@@ -230,13 +230,12 @@ function classify.action(act, roster, now)
                 if count > 0 then add(ev, { t = 'round', actor = actor, hand = 'ranged', n = count, target = tg.id }) end
 
             elseif cat == 3 then
-                local hits, dmg, landed = 0, 0, 0
+                local hits, dmg = 0, 0
                 for j = 1, #acts do
                     local a = acts[j]
                     local m = a.message
                     if WS_DMG[m] then
                         hits = hits + 1
-                        landed = landed + 1
                         dmg = dmg + (a.param or 0)
                     elseif WS_MISS[m] then
                         hits = hits + 1
@@ -245,7 +244,7 @@ function classify.action(act, roster, now)
                     end
                     side_effects(ev, act, tg, a, true, false)
                 end
-                add(ev, { t = 'ws', actor = actor, id = act.param, name = name_of('weapon_skills', act.param), hits = hits, landed = landed, dmg = dmg })
+                add(ev, { t = 'ws', actor = actor, id = act.param, name = name_of('weapon_skills', act.param), hits = hits, dmg = dmg })
 
             elseif cat == 4 then
                 local sid = act.param

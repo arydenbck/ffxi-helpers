@@ -65,8 +65,6 @@ function snapshot.write(path, players, elapsed, version)
             local w = p.ws[wid]
             row(f, 'ws', id, w.name, '', '', wid, 'uses', w.uses)
             row(f, 'ws', id, w.name, '', '', wid, 'dmg', w.dmg)
-            row(f, 'ws', id, w.name, '', '', wid, 'att', w.att or 0)
-            row(f, 'ws', id, w.name, '', '', wid, 'land', w.land or 0)
             for _, hits in ipairs(sorted_keys(w.hits_hist)) do
                 row(f, 'wshist', id, '', '', '', wid, hits, w.hits_hist[hits])
             end
@@ -156,12 +154,12 @@ function snapshot.read(path)
                     p.other[k].n = num or 0
                 elseif section == 'ws' then
                     local wid = tonumber(key)
-                    p.ws[wid] = p.ws[wid] or { name = c[3], uses = 0, hits_hist = {}, dmg = 0, att = 0, land = 0 }
+                    p.ws[wid] = p.ws[wid] or { name = c[3], uses = 0, hits_hist = {}, dmg = 0 }
                     p.ws[wid][sub] = num or 0
                     if c[3] ~= '' then p.ws[wid].name = c[3] end
                 elseif section == 'wshist' then
                     local wid = tonumber(key)
-                    p.ws[wid] = p.ws[wid] or { name = '?', uses = 0, hits_hist = {}, dmg = 0, att = 0, land = 0 }
+                    p.ws[wid] = p.ws[wid] or { name = '?', uses = 0, hits_hist = {}, dmg = 0 }
                     p.ws[wid].hits_hist[tonumber(sub)] = num
                 elseif section == 'dotby' then p.dot_by[key] = num or 0
                 end

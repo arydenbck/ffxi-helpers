@@ -169,7 +169,7 @@ local function apply(events, now)
         if p then
             if e.t == 'swing' then store.act(p, now); store.swing(p, e.hand, e.result, e.dmg)
             elseif e.t == 'round' then store.round(p, e.hand, e.n, e.target)
-            elseif e.t == 'ws' then store.act(p, now); store.ws(p, e.id, e.name, e.hits, e.dmg, now, e.landed)
+            elseif e.t == 'ws' then store.act(p, now); store.ws(p, e.id, e.name, e.hits, e.dmg, now)
             elseif e.t == 'dotapp' then store.dot_app(p, e.key)
             elseif e.t == 'taken' then store.taken(p, e.dmg)
             elseif e.t == 'avoid' then store.avoid(p)

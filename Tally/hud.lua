@@ -215,14 +215,6 @@ local function tip_text(rec, color, job)
             out[#out + 1] = (table.concat(line, ' '):gsub('%s+$', '')); line = {}
         end
     end
-    -- Weapon skill accuracy per skill (hits landed / hits tried), best damage first, at most 4 skills
-    local list = {}
-    for _, d in pairs(rec.wsd or {}) do if d.att > 0 then list[#list + 1] = d end end
-    table.sort(list, function(a, b) if a.dmg ~= b.dmg then return a.dmg > b.dmg end return (a.name or '') < (b.name or '') end)
-    for i = 1, math.min(4, #list) do
-        local d = list[i]
-        out[#out + 1] = string.format('%s  %dx  %.1f%% (%d/%d)', pad(d.name or '?', 16, true), d.uses, d.land / d.att * 100, d.land, d.att)
-    end
     return table.concat(out, '\n')
 end
 

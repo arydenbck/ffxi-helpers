@@ -80,14 +80,6 @@ eq(plain(first), plain(L[2]):match('^%d+ (%S+)'), 'tooltip title is the hovered 
 eq(tipbox.text:find('DPS') ~= nil and tipbox.text:find('Total') ~= nil, true, 'tooltip has Total and DPS')
 local tx, ty = tipbox:pos()
 eq(ty >= py + ph, true, 'tooltip sits below the panel'); eq(tx, px + PAD, 'tooltip left-aligned with the panel (text is inside the padding)')
--- weaponskill accuracy detail in the tooltip (needs landed/tried counts, so add some to the hovered player)
-do
-  local nm = plain(first):match('^(%S+)')
-  for _, p in pairs(store.players()) do if p.name == nm then store.ws(p, 77, 'Tachi: Test', 4, 800, nil, 3) end end
-  hud.hide_tip(); hud.force(); hud.update(store, roster, 100.2); hud.hover(px + 40, row_y(1))
-  eq(tipbox.text:find('Tachi: Test') ~= nil, true, 'tooltip lists the weapon skill')
-  eq(tipbox.text:find('75.0%% %(3/4%)') ~= nil, true, 'tooltip shows WS accuracy 3/4')
-end
 local t1 = tipbox.text
 hud.hover(px + 40, row_y(2)); eq(tipbox.text ~= t1, true, 'hovering row 2 shows a different player')
 hud.hover(px + 40, py - 50); eq(tipbox.shown, false, 'tooltip hides when the mouse leaves')

@@ -55,7 +55,7 @@ local function run(act)
     if info then local p = store.player(e.actor, info)
       if e.t == 'swing' then store.swing(p, e.hand, e.result, e.dmg)
       elseif e.t == 'round' then store.round(p, e.hand, e.n)
-      elseif e.t == 'ws' then store.ws(p, e.id, e.name, e.hits, e.dmg, nil, e.landed)
+      elseif e.t == 'ws' then store.ws(p, e.id, e.name, e.hits, e.dmg)
       elseif e.t == 'dotapp' then store.dot_app(p, e.key)
       else store.other(p, e.line, e.key, e.dmg) end end
   end
@@ -89,21 +89,6 @@ run({ actor_id = 1, category = 3, param = 3, targets = { { id = 100, actions = {
 local w = p.ws[3]
 eq(w.uses, 1, 'ws uses'); eq(w.hits_hist[3], 1, 'ws hist'); eq(w.dmg, 610, 'ws dmg'); eq(p.lines.sc, 500, 'skillchain credited to ws user')
 eq(p.total, 350 + 610 + 500, 'total after ws')
-eq(w.att, 3, 'ws tried 3 hits'); eq(w.land, 2, 'ws landed 2 of 3 (the miss entry counts as tried)')
--- WS accuracy column (observed: landed / tried) and merged detail
-do
-  local metrics = require('metrics')
-  local rows = metrics.damage_rows(store.players(), false, 10, function() return nil end)
-  local r
-  for _, x in ipairs(rows) do if x.key == 1 then r = x end end
-  eq(r.ws_att, 3, 'row ws_att'); eq(r.ws_land, 2, 'row ws_land')
-  local col
-  for _, c in ipairs(metrics.columns) do if c[1] == 'wsacc' then col = c end end
-  eq(col[4](r), '66.7%', 'WSAcc% = 2 of 3'); eq(col[2], 'WSAcc%', 'header')
-  eq(metrics.col_on({}, col), false, 'WSAcc% is off by default')
-  eq(r.wsd[3].uses, 1, 'per-skill detail present'); eq(r.wsd[3].land, 2, 'per-skill landed')
-  r.ws_att = 0; eq(col[4](r), '-', 'no weaponskills -> dash')
-end
 
 -- spell + DoT applications (ticks are not sent to the client, so only landings are counted)
 local ev1 = run({ actor_id = 2, category = 4, param = 23, targets = { { id = 100, actions = { { message = 2, param = 60 } } } } })

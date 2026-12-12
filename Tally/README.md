@@ -36,9 +36,6 @@ A report is a ranked list. You choose **where** it goes, **how many** players, a
 - `//tt report set channel <name>` / `set top <n>` / `set values <names>` change the saved choices.
 - `//tt report file [name] [csv]` writes the file of everyone (this was `save` before; `save` now makes a template). Also `//tt report values`, `//tt report cancel`, `//tt report help`.
 
-## Weapon skill accuracy
-**WSAcc%** (Accuracy group, off by default; `//tt cols on wsacc`) is the observed share of weapon skill hits that landed: hits landed / hits tried. Every hit of a weapon skill counts as tried, including ones that missed, and a weapon skill that misses entirely counts as one miss. It is kept apart from melee accuracy (Main%, Off%, Rngd%), so weapon skills never change those numbers. The hover tooltip also lists up to four weapon skills for that player, highest damage first, like `Tachi: Kasha  12x  91.7% (33/36)`. Counts are saved in exports and read back by `//tt import`; an older export has no WS accuracy data and shows `-`. It does not use the base-hit table in `ws_hits.lua`.
-
 ## Hover tooltip
 Move the mouse over a row and a small box appears under the panel (above it when there is no room) with the player's name and job (for example `Aryden  DRK/NIN`) and every number we have for them: Total, DPS, %, then every column that has data (WSMax, WSavg, MBmax, SCmax, Hit%, Crit%, TTWS, Mel/WSk/Mag shares, Taken, Healed, and so on). It refreshes with the panel while you hover and disappears when the mouse leaves the row or you drag the panel. Nothing needs to be switched on for the tooltip.
 
@@ -59,6 +56,7 @@ Your own job is read from the game. Other players' jobs come from the party-memb
 ## Not done yet
 - Drag-to-reorder in the settings window: this build uses the `[^]` `[v]` arrows.
 
+- Weapon skill accuracy (hits landed vs tried, per player and per skill).
 - Job or role filtering for report templates.
 - Party totals in posted reports, a party-chat trigger phrase, an automatic report when the clock pauses.
 

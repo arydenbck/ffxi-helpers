@@ -29,7 +29,7 @@ end
 
 -- Fields summed when pets and trusts are merged into their owner.
 local SUM = { 'total', 'melee', 'ranged', 'ws', 'spell', 'mb', 'ja', 'sc', 'add', 'spike',
-              'counter', 'kick', 'dot_n', 'ws_n', 'ws_att', 'ws_land', 'mb_n', 'sc_n', 'wsgap_sum', 'wsgap_n', 'swings', 'hits', 'crits', 'misses',
+              'counter', 'kick', 'dot_n', 'ws_n', 'mb_n', 'sc_n', 'wsgap_sum', 'wsgap_n', 'swings', 'hits', 'crits', 'misses',
               'taken', 'tk_n', 'tk_avoid', 'heal', 'heal_n' }
 
 local function row_from(p)
@@ -37,7 +37,7 @@ local function row_from(p)
         total = p.total, melee = p.melee_dmg, ranged = p.ranged_dmg, ws = p.ws_dmg,
         spell = p.lines.spell, mb = p.lines.mb, ja = p.lines.ja, sc = p.lines.sc,
         add = p.lines.add, spike = p.lines.spike, counter = p.lines.counter,
-        kick = p.lines.kick, dot_n = p.dot_apps, ws_n = 0, ws_att = 0, ws_land = 0, wsd = {},
+        kick = p.lines.kick, dot_n = p.dot_apps, ws_n = 0,
         swings = 0, hits = 0, crits = 0, misses = 0,
         max = p.ws_max or 0,
         taken = p.taken or 0, tk_n = p.tk_n or 0, tk_avoid = p.tk_avoid or 0, tk_max = p.tk_max or 0,
@@ -48,12 +48,7 @@ local function row_from(p)
     for _, o in pairs(p.other) do
         if o.line == 'mb' then r.mb_n = r.mb_n + o.n elseif o.line == 'sc' then r.sc_n = r.sc_n + o.n end
     end
-    for id, w in pairs(p.ws) do
-        r.ws_n = r.ws_n + w.uses
-        r.ws_att = r.ws_att + (w.att or 0)
-        r.ws_land = r.ws_land + (w.land or 0)
-        r.wsd[id] = { name = w.name, uses = w.uses, att = w.att or 0, land = w.land or 0, dmg = w.dmg }
-    end
+    for _, w in pairs(p.ws) do r.ws_n = r.ws_n + w.uses end
     for _, h in ipairs({ p.main, p.off, p.ranged }) do
         r.swings = r.swings + h.swings
         r.hits = r.hits + h.hits
@@ -84,11 +79,6 @@ function metrics.damage_rows(players, merge, elapsed, info_of)
             rows[#rows + 1] = r
         else
             for _, f in ipairs(SUM) do r[f] = r[f] + src[f] end
-            for id, d in pairs(src.wsd) do
-                local o = r.wsd[id]
-                if o then o.uses = o.uses + d.uses; o.att = o.att + d.att; o.land = o.land + d.land; o.dmg = o.dmg + d.dmg
-                else r.wsd[id] = d end
-            end
             if src.max > r.max then r.max = src.max end
             if src.tk_max > r.tk_max then r.tk_max = src.tk_max end
             if src.heal_max > r.heal_max then r.heal_max = src.heal_max end
@@ -266,8 +256,6 @@ local extra = {
     { 'acc_on',    'Off#',   5, acc_n('off'), true },
     { 'acc_rng',   'Rngd%',  6, acc_rate('ranged', metrics.hit_rate), true },
     { 'acc_rn',    'Rngd#',  5, acc_n('ranged'), true },
-    { 'wsacc',     'WSAcc%', 7, function(r)
-        return r.ws_att > 0 and metrics.pct(r.ws_land / r.ws_att * 100) or '-' end, true },
     { 'm_rnds',    'M Rnds', 6, multi_cell('main', 'rounds'), true },
     { 'm_da',      'M DA%',  6, multi_cell('main', 'double'), true },
     { 'm_ta',      'M TA%',  6, multi_cell('main', 'triple'), true },
@@ -329,7 +317,7 @@ for _, c in ipairs(extra3) do metrics.columns[#metrics.columns + 1] = c end
 -- Named groups for //tally cols, //tally accuracy and //tally multi.
 metrics.groups = {
     sources  = { 'melee', 'ranged', 'ws', 'spell', 'mb', 'ja', 'sc', 'add', 'spike', 'counter', 'kick' },
-    accuracy = { 'acc_main', 'acc_mcrit', 'acc_mn', 'acc_off', 'acc_on', 'acc_rng', 'acc_rn', 'wsacc' },
+    accuracy = { 'acc_main', 'acc_mcrit', 'acc_mn', 'acc_off', 'acc_on', 'acc_rng', 'acc_rn' },
     taken    = { 'taken', 'tkps', 'tkn', 'tkmax', 'evade' },
     healing  = { 'heal', 'hps', 'healn', 'healavg', 'healmax' },
     mbsc     = { 'mbmax', 'mbavg', 'scmax', 'scavg' },

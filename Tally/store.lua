@@ -17,7 +17,7 @@ local function new_player(id, name, kind, owner)
     return {
         id = id, name = name, kind = kind, owner = owner or id,
         main = hand_rec(), off = hand_rec(), ranged = hand_rec(),
-        ws = {},            -- id -> { name, uses, hits_hist = {n=count}, dmg, att (hits tried), land (hits landed) }
+        ws = {},            -- id -> { name, uses, hits_hist = {n=count}, dmg }
         lines = { ja = 0, spell = 0, mb = 0, sc = 0, add = 0, spike = 0, counter = 0, kick = 0 },
         ws_gap_sum = 0, ws_gap_n = 0,   -- time in melee between this player's weapon skills (see store.ws)
         maxes = {},         -- line -> biggest single hit of that line (mb, sc, ...)
@@ -113,7 +113,7 @@ function store.act(p, now)
     p.last_act = now
 end
 
-function store.ws(p, id, name, hits, dmg, now, landed)
+function store.ws(p, id, name, hits, dmg, now)
     if now then
         -- Time to weaponskill: seconds from this player's previous weapon skill to this one, minus any breaks
         -- (stretches longer than `gap` with no action). The first weapon skill only starts the timer. Two weapon
@@ -126,12 +126,10 @@ function store.ws(p, id, name, hits, dmg, now, landed)
     end
     local w = p.ws[id]
     if not w then
-        w = { name = name, uses = 0, hits_hist = {}, dmg = 0, att = 0, land = 0 }
+        w = { name = name, uses = 0, hits_hist = {}, dmg = 0 }
         p.ws[id] = w
     end
     w.uses = w.uses + 1
-    w.att = (w.att or 0) + hits
-    w.land = (w.land or 0) + (landed or hits)
     w.hits_hist[hits] = (w.hits_hist[hits] or 0) + 1
     w.dmg = w.dmg + dmg
     p.ws_dmg = p.ws_dmg + dmg
