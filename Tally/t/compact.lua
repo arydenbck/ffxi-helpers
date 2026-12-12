@@ -38,7 +38,7 @@ eq(panel.sz, 12, 'panel text explicitly set to the configured size'); eq(boxes[2
 local L = lines_of(panel.text)
 
 -- ---- layout: header + rows, nothing else
-eq(L[1]:find('^  Damage') ~= nil, true, 'header: two spaces for the gear, then the title: [' .. plain(L[1]):sub(1, 14) .. ']')
+eq(L[1]:find('^  Tally') ~= nil, true, 'header: two spaces for the gear, then the title: [' .. plain(L[1]):sub(1, 14) .. ']')
 eq(plain(L[1]):find('/s$') ~= nil, true, 'header ends with party DPS per second')
 local nrows = #L - 1
 eq(nrows >= 2, true, 'rows drawn: ' .. nrows)

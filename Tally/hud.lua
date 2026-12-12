@@ -374,7 +374,7 @@ local function damage_view(store, roster, now)
         for _, c in ipairs(on) do cells[#cells + 1] = c[4](r) end
         out[#out + 1] = { key = r.key, name = r.name, cells = cells, rec = r }
     end
-    return 'Damage', head, out, hkeys
+    return 'Tally', head, out, hkeys
 end
 
 hud.views = { damage = damage_view }

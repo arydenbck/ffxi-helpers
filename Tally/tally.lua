@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.7.5'
+_addon.version  = '0.7.6'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -275,6 +275,7 @@ local function rewards_refresh()
     return 'wait a second, then try again'
 end
 rewards_ui.init(settings, {
+    settings = function() ui.show_tab('rewards') end,
     panel_rect = hud.panel_rect,
     screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
     screen_width = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_x_res end,
@@ -697,7 +698,7 @@ windower.register_event('addon command', function(cmd, ...)
     elseif cmd == 'icon' then
         local m = args[1] and args[1]:lower()
         if m == 'image' or m == 'text' then
-            settings.icon = m; store.mark_dirty(); hud.force(); hud.update_icon()
+            settings.icon = m; store.mark_dirty(); hud.force(); hud.update_icon(); ui.refresh(); rewards_ui.set_icon()
             say('settings icon: %s', m)
         else say('//tt icon image|text   (now %s)', settings.icon or 'image') end
     elseif cmd == 'barsize' then

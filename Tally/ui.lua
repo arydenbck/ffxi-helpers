@@ -83,7 +83,7 @@ function ui.layout(s, pg, mode)
     local pages = num_pages()
     if pg > pages then pg = pages end
     if pg < 1 then pg = 1 end
-    add(fit('Tally settings', 23) .. '[X]', { { 23, 25, 'close' } })
+    add(fit(' Tally - Settings', 23) .. '[X]', { { 23, 25, 'close' } })
     add('')
     chip_rows({ { 'Columns', mode == 'cols', 'tab', 'cols' }, { 'Report', mode == 'report', 'tab', 'report' }, { 'Rewards', mode == 'rewards', 'tab', 'rewards' } })
     add('')
@@ -181,11 +181,14 @@ end
 
 -- Background rectangles (chips, row stripes): small images, created after the window's own background so they draw
 -- above it and below the text. Positions come from the window's measured text size, like everything else here.
+local gear = require('gear')
+local g = gear.new()
 local images_ok, images = pcall(require, 'images')
 local decor, shapes = {}, {}
 local CHIP_ON, CHIP_OFF = { 80, 170, 90, 210 }, { 60, 64, 76, 200 }
 
 local function place_decor()
+    gear.place(g, frame, #lines, W, is_open and not pending, settings)
     if not (frame and images_ok) then return end
     local tx, ty = frame:origin()
     if frame.w <= 0 or frame.h <= 0 or #lines == 0 then return end
@@ -214,7 +217,7 @@ local function place_decor()
     end
     for i = n + 1, #shapes do shapes[i]:hide() end
 end
-function ui.hide_decor() for _, sh in ipairs(shapes) do sh:hide() end end
+function ui.hide_decor() gear.hide(g); for _, sh in ipairs(shapes) do sh:hide() end end
 
 local function redraw()
     if not frame then return end
@@ -225,6 +228,7 @@ local function redraw()
     local shown = {}
     for i, l in ipairs(lines) do
         if i == 1 then
+            l = gear.head(l, settings)
             l = l:gsub('%[X%]', '\\cs(235,70,70)[X]\\cr', 1)
             l = '\\cs(255,255,255)' .. l:gsub('(\\cs%(235)', '\\cr%1', 1)
         elseif dim[i] then l = '\\cs(120,126,140)' .. l .. '\\cr'
@@ -300,10 +304,13 @@ function ui.close()
 end
 
 function ui.toggle() if is_open then ui.close() else ui.open() end end
+-- open the window on a given tab ('cols', 'report' or 'rewards')
+function ui.show_tab(k) tab = k; ui.status = ''; if is_open then redraw() else ui.open() end end
 
 function ui.destroy()
     for _, sh in ipairs(shapes) do sh:destroy() end
     shapes = {}
+    gear.destroy(g)
     if frame then frame:destroy(); frame = nil end
     if hframe then hframe:destroy(); hframe = nil end
     is_open = false

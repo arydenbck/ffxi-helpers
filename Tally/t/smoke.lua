@@ -69,7 +69,7 @@ assert(H(3, px + 40, py + 40, 0, false) == true and H(4, 5, 5, 0, false) == true
 assert(H(7, px + 40, py + 40, 1, false) == true, 'wheel over panel swallowed'); assert(H(7, 5, 5, 1, false) == nil, 'wheel elsewhere not')
 -- the gear opens the settings window
 assert(H(1, px + 4 + 4, py + 4 + 4, 0, false) == true, 'gear click swallowed'); H(2, px + 8, py + 8, 0, false)
-tick(); tick(); assert(boxes[3] and boxes[3].shown and boxes[3].text:find('Tally settings'), 'settings window open')
+tick(); tick(); assert(boxes[3] and boxes[3].shown and boxes[3].text:find('Tally %- Settings'), 'settings window open')
 H(1, px + 8, py + 8, 0, false); H(2, px + 8, py + 8, 0, false); tick(); assert(boxes[3].shown == false, 'gear again closes it')
 
 -- char update 0x0DF gives a job for an ally whose job is unknown, and is ignored for strangers
@@ -179,6 +179,18 @@ do
   local pt = plain(win.text)
   assert(pt:find('Experience') and pt:find('%+1,500') and pt:find('Cruor') and pt:find('%+30') and pt:find('Gil') and pt:find('Limit points') and pt:find('Merit points'), 'window shows gains: ' .. pt)
   assert(pt:find('Spent') and pt:find('%[Refresh%]') and pt:find('%[Reset%]') and pt:find('%[Report%]'), 'window has its buttons')
+  assert(pt:find('^%s*Tally %- Rewards'), 'rewards title: ' .. pt:sub(1, 40))
+  assert(panel.text:find('Tally') and not panel.text:find('Damage'), 'panel title is Tally')
+  do
+    local uiw = require('ui')
+    if uiw.is_open() then uiw.close() end
+    assert(ru.hit(win.x + CW * 1, win.y + LH * 0.5) == 'settings', 'gear zone on the rewards header')
+    assert(ru.click(win.x + CW * 1, win.y + LH * 0.5) and uiw.is_open() and uiw.tab() == 'rewards', 'gear opens settings on the Rewards tab')
+    tick(); tick()
+    local sw; for i = 1, #boxes do if boxes[i].text:find("Tally %- Settings") and boxes[i].shown then sw = boxes[i] end end
+    assert(sw, 'settings window title is Tally - Settings')
+    uiw.close()
+  end
   cmd('rewards', 'report', 'me'); assert(chat[#chat]:find('showed') or chat[#chat]:find('queued'), 'report: ' .. chat[#chat])
   local shown = false; for _, c in ipairs(chat) do if c:find('Experience %+1,500') then shown = true end end
   local gilshown = false; for _, c in ipairs(chat) do if c:find('Gil %+600 %(spent 300%)') then gilshown = true end end; assert(gilshown, 'gil gained and spent in the report')

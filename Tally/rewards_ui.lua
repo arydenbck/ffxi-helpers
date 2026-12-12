@@ -5,6 +5,8 @@ local M = {}
 local Frame = require('frame')
 local rewards = require('rewards')
 local metrics = require('metrics')
+local gear = require('gear')
+local g = gear.new()
 
 local W = 42              -- characters per line, margins included
 local CONTENT = 38
@@ -30,7 +32,7 @@ function M.layout(s)
     local out, zs, cols = {}, {}, {}
     local function add(c, z, col) out[#out + 1] = framed(c); zs[#out] = z or {}; cols[#out] = col; return #out end
     local rs = s.rewards or {}
-    add(fit('Rewards', 35) .. '[X]', { { 35, 37, 'close' } }, { 255, 255, 255 })
+    add(fit(' Tally - Rewards', 35) .. '[X]', { { 35, 37, 'close' }, { -2, -1, 'settings' } }, { 255, 255, 255 })
     add(string.format('since %s   %s', os.date('%H:%M', rewards.since()), metrics.fmt_time(rewards.elapsed())), nil, { 150, 165, 200 })
     add('')
     add(fit('Item', 15) .. rfit('Gained', 10) .. rfit('Spent', 6) .. rfit('/hour', 7), nil, { 150, 165, 200 })
@@ -67,13 +69,18 @@ local function colour(l, c, line_no)
     return l
 end
 
+function M.place_gear()
+    gear.place(g, frame, #lines, W, is_open and not pending, settings)
+end
+
 local function redraw()
     if not frame then return end
     local cols
     lines, zones, cols = M.layout(settings)
     local shown = {}
-    for i, l in ipairs(lines) do shown[i] = colour(l, cols[i], i) end
+    for i, l in ipairs(lines) do shown[i] = colour(i == 1 and gear.head(l, settings) or l, cols[i], i) end
     frame:update(table.concat(shown, '\n'))
+    M.place_gear()
 end
 
 function M.init(s, h) settings, hooks = s, h end
@@ -82,6 +89,7 @@ function M.refresh() if frame and is_open then redraw() end end
 function M.contains(mx, my) return is_open and not pending and frame ~= nil and frame:contains(mx, my) end
 function M.set_alpha(a) if frame then frame:set_alpha(a) end end
 function M.set_size(n) if frame then frame:set_size(n); redraw() end end
+function M.set_icon() if frame and is_open then redraw() end end
 
 function M.open()
     if is_open then return end
@@ -97,7 +105,7 @@ function M.open()
     redraw()
     local rs = settings.rewards or {}
     if (rs.x or -1) >= 0 and (rs.y or -1) >= 0 then
-        pending = false; frame:move(rs.x, rs.y); frame:show()
+        pending = false; frame:move(rs.x, rs.y); frame:show(); M.place_gear()
     else
         pending = true; frame:hide()        -- placed once its text has been measured (tick)
     end
@@ -107,10 +115,12 @@ end
 function M.close()
     is_open = false; drag = nil; pending = false
     if frame then frame:hide() end
+    gear.hide(g)
 end
 function M.toggle() if is_open then M.close() else M.open() end end
 
 function M.destroy()
+    gear.destroy(g)
     if frame then frame:destroy(); frame = nil end
     is_open = false
 end
@@ -129,17 +139,19 @@ local function default_place()
     local sh = hooks.screen_height and hooks.screen_height()
     if sh and y + fh > sh - 4 then y = math.max(4, sh - fh - 4) end
     frame:move(x, y); frame:show(); pending = false
+    M.place_gear()
     return true
 end
 
 function M.tick()
     if not (frame and is_open) then return end
-    if pending then default_place() else frame:fit() end
+    if pending then default_place() elseif frame:fit() then M.place_gear() end
 end
 
 function M.drag(mx, my)
     if not drag or not frame then return false end
     frame:move(mx - drag.dx, my - drag.dy)
+    M.place_gear()
     return true
 end
 function M.release()

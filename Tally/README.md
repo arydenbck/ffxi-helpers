@@ -1,4 +1,4 @@
-# Tally (version 0.7.5)
+# Tally (version 0.7.6)
 
 > **BETA:** Tally is in beta and testing is ongoing. Values (especially Rewards: XP, CP, JP, MP, EP, Gil and currencies) may not be 100% accurate yet. Please report anything that looks wrong.
 
@@ -29,7 +29,7 @@ Status: the parser maths and every screen are checked against a stub test harnes
 | ![Columns](screenshots/Settings_Data.png) | ![Report](screenshots/Settings_Reports.png) | ![Rewards](screenshots/Settings_Rewards.png) |
 
 ## The panel
-- **Header line:** gear, title, fight clock, and party DPS (right-aligned, yellow).
+- **Header line:** gear, the title `Tally`, fight clock, and party DPS (right-aligned, yellow). The settings and rewards windows have the same gear and are titled `Tally - Settings` and `Tally - Rewards`.
 - **One line per player:** rank, name, DPS and % of the total. Behind each line is a translucent bar. Its width is that player's share of the top player's damage, and its colour is the player's job colour, or a name-based colour when the job is not known (trusts; pets are green-grey). Your own name is yellow (`//tt mark none` turns that off).
 - Nothing else is on the row until you ask for it (see Settings).
 
@@ -65,7 +65,7 @@ Hover a column title on the panel (the grey label line that appears when an extr
 Move the mouse over a row and a small box appears under the panel (above it when there is no room) with the player's name and job (for example `Aryden  DRK/NIN`) and every number we have for them: Total, DPS, %, then every column that has data (WSMax, WSavg, MBmax, SCmax, Hit%, Crit%, TTWS, Mel/WSk/Mag shares, Taken, Healed, and so on). It refreshes with the panel while you hover and disappears when the mouse leaves the row or you drag the panel. Nothing needs to be switched on for the tooltip.
 
 ## Settings (click the gear)
-- The window is its own box. Drag it by any part that is not a button; it remembers where you left it. First time it opens to the left of the panel.
+- The window (`Tally - Settings`) is its own box. Drag it by any part that is not a button; it remembers where you left it. First time it opens to the left of the panel.
 - **Column groups:** coloured blocks, two per line: Accuracy, Multi, Taken, Healing, MB/SC, Share, TTWS, Sources. Green = the whole group is on the row, grey = off. Click a block to switch the group.
 - **Columns:** 10 per page (`[<]` `[>]` beside the heading). Each line has `[^]` `[v]` to reorder and a `[x]`/`[ ]` box on the right; click the name or the box to toggle. Lines for columns that are off are dimmed, and every other line has a faint stripe.
 - **`[Save]`** (green) writes the settings now; **`[Reset]`** (red) takes every extra column off the row and restores the default order. `[X]` (red) closes.
@@ -84,6 +84,7 @@ Your own job is read from the game. Other players' jobs come from the party-memb
 
 What your character gained since Tally loaded: **XP**, **LP** (limit points), **MP** (merit points), **CP** (capacity points), **JP** (job points) and **EP** (exemplar points), plus **Gil** and the game's currencies (Domain Points, Moogle Segments, Conquest Points for each nation, Valor, Assault Points (each area on its own, or "All assault areas"), Chocobucks (each nation on its own, or "All chocobucks"), Legion Points, Nyzul Tokens, Op Credits, Zeni, Scyld, Ballista, Sparks of Eminence, Imperial Standing and its accolades, Therion Ichor, Allied Notes, Cruor, Unity Accolades, Bayld, Obsidian Fragments, Mweya Plasm Corpuscles, Escha Silt and Beads, Potpourri, Gallimaufry, Hallmarks, Badges of Gallantry, Temenos and Apollyon Units). A separate window shows the **pinned** items (default XP, LP, MP, CP, JP, EP) with **Gained**, **Spent** and the rate **per hour**; pin or unpin items in the settings window, Rewards tab, or with `//tt rewards pin <item>`.
 
+- **Window header:** gear icon, then `Tally - Rewards`. Click the gear to open the settings window on its Rewards tab. The panel header reads `Tally` and the settings window `Tally - Settings`, each with the gear on the left (`//tt icon text` swaps the picture for a `*`).
 - **Session:** starts when Tally loads. `//tt rewards reset` clears only the rewards; `//tt reset` clears the rewards and the combat data together.
 - **Gained and spent are kept apart.** Every time a currency (or Gil) is read, a rise counts as gained and a fall as spent, so buying something with silt does not hide what you earned. The window, the report and the csv show gained, spent and net. If you gain and spend between two reads, only the difference is seen.
 - **XP, LP, CP, EP** are counted from the game's own action messages (packets 0x029 and 0x02D, the way the PointWatch addon reads them), for your character only.
