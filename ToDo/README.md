@@ -1,7 +1,7 @@
 # ToDo (version 0.4.2)
 
 > ## ⬇️ Download
-> **[Download ToDo.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/ToDo/ToDo.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load todo`.
+> **[Download ToDo.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/todo-latest/ToDo.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load todo`.
 
 A simple to-do list window with tabs. Tick items off, delete them, nest sub-items under them and reorder everything. Each tab has its own list. Text size is 12.
 

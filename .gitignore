@@ -1,0 +1,3 @@
+# zips are built by .github/workflows/release-zips.yml and published as releases; do not commit them
+*.zip
+dist/

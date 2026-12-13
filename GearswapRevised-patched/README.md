@@ -1,7 +1,7 @@
 # GearswapRevised (patched)
 
 > ## ⬇️ Download
-> **[Download GearswapRevised-patched.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/GearswapRevised-patched/GearswapRevised-patched.zip)**. Extract it so you get `addons/GearswapRevised/`, unload GearSwap, then `//lua load GearswapRevised`. **Never run it together with GearSwap.**
+> **[Download GearswapRevised-patched.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/gearswaprevised-latest/GearswapRevised-patched.zip)**. Extract it so you get `addons/GearswapRevised/`, unload GearSwap, then `//lua load GearswapRevised`. **Never run it together with GearSwap.**
 
 This is **GearswapRevised 0.960 by Rahvin** ([RahvinCode/Gearswap](https://github.com/RahvinCode/Gearswap), build comparison at <https://rahvincode.github.io/GearswapRevised/>), itself a fork of **GearSwap 0.940 by Byrthnoth**, with six small fixes applied on top. All credit for the fork goes to its author and for GearSwap to Byrthnoth; the original README is kept as [README_original.md](README_original.md) and the source files keep their original copyright headers.
 

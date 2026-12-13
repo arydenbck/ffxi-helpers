@@ -1,0 +1,46 @@
+name: Release zips
+
+# One download per addon: each addon has a release (tag <addon>-latest) whose single file is its zip, rebuilt from the repo on every
+# push that changes an addon. Links look like
+#   https://github.com/arydenbck/ffxi-helpers/releases/download/tally-latest/Tally.zip
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'GearSwap-Notes/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-zips
+  cancel-in-progress: false
+
+jobs:
+  zips:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the zips
+        run: tools/build_zips.sh dist
+
+      - name: Publish each zip to its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="${GITHUB_SHA::7}"
+          grep -v '^\s*#' tools/addons.txt | while IFS='|' read -r tag folder inner top zipname; do
+            [ -z "$tag" ] && continue
+            rel="${tag}-latest"
+            notes="Latest build of ${folder}, from commit ${sha}. Extract the zip into your Windower addons/ folder. Docs: https://github.com/${GITHUB_REPOSITORY}/tree/main/${folder}"
+            if gh release view "$rel" >/dev/null 2>&1; then
+              gh release edit "$rel" --notes "$notes" --latest=false
+            else
+              gh release create "$rel" --target "$GITHUB_SHA" --title "${folder} (latest)" --notes "$notes" --latest=false
+            fi
+            gh release upload "$rel" "dist/${zipname}" --clobber
+          done

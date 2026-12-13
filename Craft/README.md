@@ -1,7 +1,7 @@
 # Craft
 
 > ## ⬇️ Download
-> **[Download Craft.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Craft/Craft.zip)** is all you need. Extract it into your Windower `addons/` folder, then load it in game with `//lua load craft`.
+> **[Download Craft.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/craft-latest/Craft.zip)** is all you need. Extract it into your Windower `addons/` folder, then load it in game with `//lua load craft`.
 
 Crafting automation for Windower 4, based on the stock Craft addon by Mojo (recipes from BG-Wiki.com), extended with a synth list and a queue countdown. The original BSD license and copyright notice are kept at the top of `craft.lua`. The recipe list (`recipes.lua`, 4,200+ recipes from BG-Wiki.com) is included in the zip.
 

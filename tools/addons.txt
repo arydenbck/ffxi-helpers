@@ -1,0 +1,14 @@
+# tag|folder in the repo|folder whose contents go in the zip (. = the folder itself)|top folder inside the zip|zip file name
+skillup|SkillUp|.|SkillUp|SkillUp.zip
+trusts|Trusts|.|Trusts|Trusts.zip
+quicktrade|QuickTrade|.|QuickTrade|QuickTrade.zip
+tidy|Tidy|.|Tidy|Tidy.zip
+bufflist|BuffList|.|BuffList|BuffList.zip
+tally|Tally|.|Tally|Tally.zip
+craft|Craft|.|Craft|Craft.zip
+gearinfo|GearInfo|gearinfo|gearinfo|GearInfo.zip
+gearswaprevised|GearswapRevised-patched|GearswapRevised|GearswapRevised|GearswapRevised-patched.zip
+pathos|Pathos|.|Pathos|Pathos.zip
+battlemod|BattleMod-patched|battlemod|battlemod|BattleMod-patched.zip
+itemizer|Itemizer-patched|itemizer|itemizer|Itemizer-patched.zip
+todo|ToDo|.|ToDo|ToDo.zip

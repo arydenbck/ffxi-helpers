@@ -1,7 +1,7 @@
 # Tidy
 
 > ## ⬇️ Download
-> **[Download Tidy.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Tidy/Tidy.zip)** is all you need. Extract it into your Windower `addons/` folder, then load it in game with `//lua load tidy`.
+> **[Download Tidy.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/tidy-latest/Tidy.zip)** is all you need. Extract it into your Windower `addons/` folder, then load it in game with `//lua load tidy`.
 
 Inventory housekeeping for Windower 4.
 

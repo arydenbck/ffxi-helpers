@@ -1,7 +1,7 @@
 # Pathos
 
 > ## ⬇️ Download
-> **[Download Pathos.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Pathos/Pathos.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load pathos`.
+> **[Download Pathos.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/pathos-latest/Pathos.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load pathos`.
 
 Shows on screen which **Salvage / Salvage II** pathos you still have and, for Salvage, the cell that removes each one. Version 0.1.0.
 

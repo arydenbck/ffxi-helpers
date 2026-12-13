@@ -1,7 +1,7 @@
 # GearInfo (fixed)
 
 > ## ⬇️ Download
-> **[Download GearInfo.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/GearInfo/GearInfo.zip)**, then extract it **over** your existing `addons/gearinfo/` folder (overwrite when asked) and run `//lua r gearinfo`.
+> **[Download GearInfo.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/gearinfo-latest/GearInfo.zip)**, then extract it **over** your existing `addons/gearinfo/` folder (overwrite when asked) and run `//lua r gearinfo`.
 
 This is a set of fixes on top of **GearInfo by Sebyg666** (version 1.7.2.9), the stock Windower addon. All credit for the addon goes to its author; the original lives at <https://github.com/sebyg666/GearInfo>. This is **not a standalone copy**: it contains only the files that were changed, so you need the original addon installed first (the `res/` data files that are not listed here come from it).
 

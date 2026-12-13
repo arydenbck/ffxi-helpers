@@ -4,7 +4,7 @@ One-file fix for **Itemizer 3.3.2.1** by Ihina (original plugin by Aureus). Cred
 
 ## Install
 1. Back up `Windower/addons/itemizer/itemizer.lua`.
-2. Download [Itemizer-patched.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/Itemizer-patched/Itemizer-patched.zip) and extract it into `addons/` (it contains `itemizer/itemizer.lua`), replacing the stock file.
+2. Download [Itemizer-patched.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/itemizer-latest/Itemizer-patched.zip) and extract it into `addons/` (it contains `itemizer/itemizer.lua`), replacing the stock file.
 3. In game: `//lua r itemizer`.
 4. For ninjutsu, make sure `AutoNinjaTools` is on (`//itemizer ant`). Your `settings.xml` is not touched.
 

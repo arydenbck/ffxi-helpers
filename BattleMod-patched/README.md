@@ -4,7 +4,7 @@ Bug-fix and performance patches for **BattleMod 3.34** by Byrthnoth, SnickySnack
 
 ## Install
 1. Back up your `Windower/addons/battlemod` folder.
-2. Download [BattleMod-patched.zip](https://github.com/arydenbck/ffxi-helpers/raw/main/BattleMod-patched/BattleMod-patched.zip) and extract it over `addons/battlemod` (it contains `battlemod/...`, so extract into `addons/`).
+2. Download [BattleMod-patched.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/battlemod-latest/BattleMod-patched.zip) and extract it over `addons/battlemod` (it contains `battlemod/...`, so extract into `addons/`).
 3. Your own `settings.xml` and `colors.xml` are not touched. The zip includes example `filters-DNC/WAR/WHM.xml` in the current schema; they replace same-named files in `data/filters/`, so skip them if you use your own.
 4. `//lua r battlemod`.
 
