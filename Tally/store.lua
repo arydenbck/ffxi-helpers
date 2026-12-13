@@ -130,6 +130,8 @@ function store.ws(p, id, name, hits, dmg, now)
         p.ws[id] = w
     end
     w.uses = w.uses + 1
+    if not w.min or dmg < w.min then w.min = dmg end
+    if dmg > (w.max or 0) then w.max = dmg end
     w.hits_hist[hits] = (w.hits_hist[hits] or 0) + 1
     w.dmg = w.dmg + dmg
     p.ws_dmg = p.ws_dmg + dmg
@@ -171,6 +173,8 @@ function store.other(p, line, key, dmg)
     if not o then o = { line = line, key = key, dmg = 0, n = 0 }; p.other[k] = o end
     o.dmg = o.dmg + dmg
     o.n = o.n + 1
+    if not o.min or dmg < o.min then o.min = dmg end
+    if dmg > (o.max or 0) then o.max = dmg end
     p.total = p.total + dmg
     dirty = true
 end

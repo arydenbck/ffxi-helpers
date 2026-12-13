@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.8.6'
+_addon.version  = '0.8.7'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -20,6 +20,7 @@ local ui       = require('ui')
 local report   = require('report')
 local rewards  = require('rewards')
 local rewards_ui = require('rewards_ui')
+local abilities_ui = require('abilities_ui')
 local hitlog   = require('hitlog')
 
 local defaults = {
@@ -42,7 +43,8 @@ local defaults = {
     icon = 'image',       -- gear in the header: 'image' (icon.png) or 'text' (a * in the header; use if the image shows behind the panel)
     order = '',           -- comma-separated column keys in the order to show them (set from the settings window)
     gap = 5,
-    rewards = { pins = 'xp,lp,mp,cp,jp,ep', auto = false, probe = false, onload = true, x = -1, y = -1 },   -- //tt rewards: pinned list, automatic currency reads, probe log, window position
+    rewards = { pins = 'xp,lp,mp,cp,jp,ep', auto = false, probe = false, onload = true, x = -1, y = -1 },
+    abilities = { x = -1, y = -1 },   -- //tt rewards: pinned list, automatic currency reads, probe log, window position
     debug = false,        -- new and untested: off until asked for
     hud = {
         pos = { x = 100, y = 200 },
@@ -112,7 +114,7 @@ end
 
 local apply_probe          -- set in the rewards section below
 local paused = false      -- true = stopped: nothing is recorded and both timers stand still (zone change, //tt stop)
-local function reset_parse() store.reset(); hud.force() end        -- combat data only; the rewards are separate
+local function reset_parse() store.reset(); hud.force(); abilities_ui.refresh() end        -- combat data only; the rewards are separate
 local resume_on_combat = false     -- stopped by a zone change: the next combat starts everything again (a manual stop stays until //tt start)
 local function set_stopped(flag, why, auto)
     if (flag and true or false) == paused then return end
@@ -142,6 +144,8 @@ ui.init(settings, {
     rewards_changed = function() store.mark_dirty() end,
     rewards_probe = function() apply_probe() end,
     rewards_open = function() rewards_ui.open() end,
+    abilities_open = function() abilities_ui.toggle() end,
+    abilities_shown = function() return abilities_ui.is_open() end,
     run = function() set_stopped(not paused) end,
     reset_parse = function() reset_parse(); windower.add_to_chat(207, '[Tally] combat data cleared; the rewards are kept') end,
     stopped = function() return paused end,
@@ -334,6 +338,12 @@ local function rewards_refresh()
     if rewards.manual_due(os.clock()) then return rewards_request() and 'asked the game for the currency lists' or 'could not ask the game' end
     return 'wait a second, then try again'
 end
+abilities_ui.init(settings, {
+    settings = function() ui.show_tab('cols') end,
+    panel_rect = hud.panel_rect,
+    screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
+    screen_width = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_x_res end,
+})
 rewards_ui.init(settings, {
     run = function() set_stopped(not paused); return paused and 'stopped' or 'started' end,
     settings = function() ui.show_tab('rewards') end,
@@ -425,7 +435,7 @@ windower.register_event('incoming chunk', function(id, data)
 end)
 
 windower.register_event('prerender', function()
-    hud.frame_tick(); ui.tick(); rewards_ui.tick()
+    hud.frame_tick(); ui.tick(); rewards_ui.tick(); abilities_ui.tick()
     local now = os.clock()
     report.pump(now)
     if settings.rewards.auto and rewards.due(now) then rewards_request() end
@@ -440,6 +450,7 @@ windower.register_event('prerender', function()
         if ok and type(items) == 'table' and type(items.gil) == 'number' then rewards.gil(items.gil) end
     end
     rewards_ui.refresh()
+    if store.is_dirty() then abilities_ui.refresh() end
     if me.id and roster.set_job(me.id, me.main_job, me.sub_job) then
         store.mark_dirty()
         if roster.jobs_dirty then roster.jobs_dirty = false; settings.jobs = roster.jobs_string(); config.save(settings) end
@@ -486,17 +497,19 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
         if drag then hud.move(x - drag.dx, y - drag.dy); return true end
         if ui.drag(x, y) then return true end
         if rewards_ui.drag(x, y) then return true end
+        if abilities_ui.drag(x, y) then return true end
         hud.hover(x, y)
         ui.hover(x, y)
         return
     end
-    local over = (settings.visible and (hud.contains(x, y) or ui.contains(x, y))) or rewards_ui.contains(x, y)
+    local over = (settings.visible and (hud.contains(x, y) or ui.contains(x, y))) or rewards_ui.contains(x, y) or abilities_ui.contains(x, y)
     if mtype == 1 then                                      -- left button pressed
         if blocked then return end
         if hud.icon_hit(x, y) then ui.toggle(); swallow[1] = true; return true end
         if hud.close_hit(x, y) then hud.hide(); windower.add_to_chat(207, '[Tally] panel hidden (//tt show or the Panel block in the settings window brings it back)'); swallow[1] = true; return true end
         if ui.is_open() and ui.click(x, y) then swallow[1] = true; return true end
         if rewards_ui.is_open() and rewards_ui.click(x, y) then swallow[1] = true; return true end
+        if abilities_ui.is_open() and abilities_ui.click(x, y) then swallow[1] = true; return true end
         if settings.visible and hud.contains(x, y) then
             local px, py = hud.panel_rect()
             drag = { dx = x - px, dy = y - py }
@@ -507,6 +520,7 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
         if drag then drag = nil; config.save(settings) end
         if ui.release() then config.save(settings); swallow[1] = nil; return true end
         if rewards_ui.release() then config.save(settings); swallow[1] = nil; return true end
+        if abilities_ui.release() then config.save(settings); swallow[1] = nil; return true end
         if swallow[1] then swallow[1] = nil; return true end
     elseif mtype == 3 or mtype == 5 then                    -- right / middle pressed over the panel or window: not for the game
         if over and not blocked then swallow[mtype] = true; return true end
@@ -522,6 +536,7 @@ windower.register_event('unload', function()
     config.save(settings)
     ui.destroy()
     rewards_ui.destroy()
+    abilities_ui.destroy()
     hud.destroy()
 end)
 
@@ -567,6 +582,7 @@ local function help()
     say('//tt cols on|off <names>   //tt pos <x> <y>   //tt show   //tt hide')
     say('//tt export [name] csv   //tt import <name>   (full-precision test data)')
     say('//tt rewards   gains this session (XP, CP, JP, MP, EP and currencies): //tt rewards help')
+    say('//tt abilities [open|close]   low / high / average damage per weapon skill and spell, by player')
     say('//tt hits on|off|mark <note>|clear   raw action log for checking added effects and other hits')
     say('//tt stop / //tt start   stop or start both timers and all counting (data kept); a zone change stops them until combat starts')
     say('//tt reset [parse|rewards|all]   clear the combat data, the rewards, or both (default)   //tt pause (toggles stop/start)   //tt debug on|off')
@@ -751,20 +767,20 @@ windower.register_event('addon command', function(cmd, ...)
     elseif cmd == 'size' or cmd == 'textsize' then
         local n = tonumber(args[1])
         if n and n >= 6 and n <= 32 then
-            n = math.floor(n); settings.hud.text.size = n; hud.set_size(n); ui.set_size(n); rewards_ui.set_size(n)
+            n = math.floor(n); settings.hud.text.size = n; hud.set_size(n); ui.set_size(n); rewards_ui.set_size(n); abilities_ui.set_size(n)
             if (args[2] or ''):lower() == 'all' then config.save(settings, 'all'); say('text size %d (global default; per-character differences cleared)', n)
             else config.save(settings); say('text size %d', n) end
         else say('//tt size <6-32>   text size (now %d)', settings.hud.text.size or 12) end
     elseif cmd == 'alpha' or cmd == 'opacity' then
         local n = tonumber(args[1])
         if n and n >= 0 and n <= 255 then
-            n = math.floor(n); settings.hud.bg.alpha = n; hud.set_alpha(n); ui.set_alpha(n); rewards_ui.set_alpha(n); config.save(settings)
+            n = math.floor(n); settings.hud.bg.alpha = n; hud.set_alpha(n); ui.set_alpha(n); rewards_ui.set_alpha(n); abilities_ui.set_alpha(n); config.save(settings)
             say('background opacity %d (0 clear, 255 solid)', n)
         else say('//tt alpha <0-255>   background opacity (now %d)', settings.hud.bg.alpha or 225) end
     elseif cmd == 'icon' then
         local m = args[1] and args[1]:lower()
         if m == 'image' or m == 'text' then
-            settings.icon = m; store.mark_dirty(); hud.force(); hud.update_icon(); ui.refresh(); rewards_ui.set_icon()
+            settings.icon = m; store.mark_dirty(); hud.force(); hud.update_icon(); ui.refresh(); rewards_ui.set_icon(); abilities_ui.set_icon()
             say('settings icon: %s', m)
         else say('//tt icon image|text   (now %s)', settings.icon or 'image') end
     elseif cmd == 'barsize' then
@@ -906,6 +922,11 @@ windower.register_event('addon command', function(cmd, ...)
         if paused then say('already stopped (//tt start to resume)') else set_stopped(true, '//tt stop') end
     elseif cmd == 'start' then
         if not paused then say('already running') else set_stopped(false) end
+    elseif cmd == 'abilities' or cmd == 'skills' then
+        local sub = args[1] and args[1]:lower()
+        if sub == 'open' or sub == 'show' then abilities_ui.open()
+        elseif sub == 'close' or sub == 'hide' then abilities_ui.close()
+        else abilities_ui.toggle() end
     elseif cmd == 'hits' then
         local sub = args[1] and args[1]:lower()
         if sub == 'on' then

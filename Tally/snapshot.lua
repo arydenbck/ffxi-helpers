@@ -60,11 +60,15 @@ function snapshot.write(path, players, elapsed, version)
             local o = p.other[k]
             row(f, 'other', id, '', '', '', o.line, o.key, o.dmg)
             row(f, 'othern', id, '', '', '', o.line, o.key, o.n)
+            if o.min then row(f, 'othermin', id, '', '', '', o.line, o.key, o.min) end
+            if o.max then row(f, 'othermax', id, '', '', '', o.line, o.key, o.max) end
         end
         for _, wid in ipairs(sorted_keys(p.ws)) do
             local w = p.ws[wid]
             row(f, 'ws', id, w.name, '', '', wid, 'uses', w.uses)
             row(f, 'ws', id, w.name, '', '', wid, 'dmg', w.dmg)
+            if w.min then row(f, 'ws', id, w.name, '', '', wid, 'min', w.min) end
+            if w.max then row(f, 'ws', id, w.name, '', '', wid, 'max', w.max) end
             for _, hits in ipairs(sorted_keys(w.hits_hist)) do
                 row(f, 'wshist', id, '', '', '', wid, hits, w.hits_hist[hits])
             end
@@ -152,6 +156,10 @@ function snapshot.read(path)
                     local k = key .. ':' .. sub
                     p.other[k] = p.other[k] or { line = key, key = sub, dmg = 0, n = 0 }
                     p.other[k].n = num or 0
+                elseif section == 'othermin' or section == 'othermax' then
+                    local k = key .. ':' .. sub
+                    p.other[k] = p.other[k] or { line = key, key = sub, dmg = 0, n = 0 }
+                    p.other[k][section == 'othermin' and 'min' or 'max'] = num
                 elseif section == 'ws' then
                     local wid = tonumber(key)
                     p.ws[wid] = p.ws[wid] or { name = c[3], uses = 0, hits_hist = {}, dmg = 0 }

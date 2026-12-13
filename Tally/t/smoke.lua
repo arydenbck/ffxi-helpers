@@ -285,4 +285,20 @@ do
   handlers['action']({ actor_id = 1, category = 1, targets = { { id = 100, actions = { { message = 1, param = 90, animation = 0 } } } } }); tick()
   assert(plain(panel.text):find('87'), 'xp column shows on my row: ' .. plain(panel.text)); cmd('cols', 'off', 'rxp')
 end
+-- ---- abilities window ----
+do
+  local au = require('abilities_ui')
+  local st = require('store')
+  local p = st.player(77, { name = 'Zed', kind = 'pc' })
+  st.ws(p, 30, 'Savage Blade', 2, 1000, 1); st.ws(p, 30, 'Savage Blade', 2, 3000, 2)
+  st.other(p, 'spell', 'Fire IV', 900); st.other(p, 'mb', 'Fire IV', 2400)
+  cmd('abilities', 'open'); assert(au.is_open(), 'abilities window opens'); tick()
+  local win
+  for i = 1, #boxes do if boxes[i].shown and boxes[i].text:find('Abilities', 1, true) and boxes[i].text:find('Avg', 1, true) then win = boxes[i] end end
+  assert(win, 'abilities window text exists')
+  local pt = plain(win.text)
+  assert(pt:find('^%s*Tally %- Abilities'), 'abilities title')
+  assert(pt:find('Zed') and pt:find('Savage Blade') and pt:find('1,000') and pt:find('3,000') and pt:find('2,000') and pt:find('Fire IV %(MB%)'), 'abilities rows: ' .. pt)
+  cmd('abilities', 'close'); assert(not au.is_open(), 'abilities window closes')
+end
 print('SMOKE OK')

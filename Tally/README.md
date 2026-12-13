@@ -1,4 +1,4 @@
-# Tally (version 0.8.6)
+# Tally (version 0.8.7)
 
 > **BETA:** Tally is in beta and testing is ongoing. Values (especially Rewards: XP, CP, JP, MP, EP, Gil and currencies) may not be 100% accurate yet. Please report anything that looks wrong.
 
@@ -106,6 +106,12 @@ What your character gained since Tally loaded: **XP**, **LP** (limit points), **
 - **Probe log:** `//tt rewards probe on` writes `data/tally_rewards_probe.log`: every message and packet that changed a number, every currency read with what changed, requests sent, reward-looking chat lines, and any currency label Tally did not recognise. Send that file if a number looks wrong or a currency is missing.
 
 Commands: `//tt rewards [open|close|reset|refresh|report [channel]|save [name]|auto on|off|probe on|off|labels|pin <item>|unpin <item>|list]` (`labels` writes every name in the game's currency lists, tracked or not, to `data/tally_currencies.log`)
+
+## Abilities window (`//tt abilities`)
+
+Lowest, highest and average damage **per use** (not DPS) for every weapon skill and spell, one section per player so the same weapon skill never overlaps between people. A weapon skill use is the whole skill (all its hits added up); a spell use is one cast. Magic bursts are their own rows, e.g. `Fire IV` and `Fire IV (MB)`. Open it with `//tt abilities` (or `open` / `close`) or the Abilities block on the settings Columns tab. It pages with `[<]` `[>]`, drags, remembers its position and has the gear and `[X]` like the other windows. Default closed.
+
+Low and high are recorded from the moment you load this version: damage already in the data (or in an older exported file) shows `-` until a new use is seen. Exports and `//tt import` now carry low and high.
 
 ## Raw hit log (`//tt hits`)
 For checking exactly what the game sent, for example whether an added effect was counted. `//tt hits on` writes every action involving you, your party, alliance, pets or trusts to `data/tally_hits.log`: one line per hit with the game's message ids and numbers (and the message text), the added effect (`ADD`) and spike (`SPIKE`) fields, and then a `=> counted:` line saying what Tally recorded from that packet. `//tt hits mark <note>` writes a marker line, so after you see an added effect in game, mark it and its place in the file is easy to find. `//tt hits off` stops, `//tt hits clear` empties the file. The log stops itself at 30,000 lines. It is off until you turn it on and is not kept between sessions.

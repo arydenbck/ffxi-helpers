@@ -160,6 +160,9 @@ function ui.layout(s, pg, mode)
     decor[#decor + 1] = { #out, 0, 17, 'chip', not halted }
     add(shown_panel and ' Panel: shown     ' or ' Panel: hidden    ', { { 0, 17, 'panel' } })
     decor[#decor + 1] = { #out, 0, 17, 'chip', shown_panel }
+    local abil = hooks and hooks.abilities_shown and hooks.abilities_shown() or false
+    add(abil and ' Abilities: open   ' or ' Abilities: closed ', { { 0, 17, 'abilities' } })
+    decor[#decor + 1] = { #out, 0, 17, 'chip', abil }
     add(confirm_parse and ' Click again: WIPE ' or ' Reset parse data  ', { { 0, 18, 'rparse' } })
     decor[#decor + 1] = { #out, 0, 18, 'chip', false }
     add('')
@@ -382,6 +385,7 @@ local function do_action(action, key)
         redraw(); return
     end
     if action == 'rchan' then settings.report.channel = key; redraw(); return end
+    if action == 'abilities' then if hooks.abilities_open then hooks.abilities_open() end redraw(); return end
     if action == 'panel' then if hooks.panel then hooks.panel() end redraw(); return end
     if action == 'rparse' then
         if confirm_parse then confirm_parse = false; if hooks.reset_parse then hooks.reset_parse() end
