@@ -1,4 +1,4 @@
-# Tally (version 0.8.5)
+# Tally (version 0.8.6)
 
 > **BETA:** Tally is in beta and testing is ongoing. Values (especially Rewards: XP, CP, JP, MP, EP, Gil and currencies) may not be 100% accurate yet. Please report anything that looks wrong.
 
@@ -29,7 +29,7 @@ Status: the parser maths and every screen are checked against a stub test harnes
 | ![Columns](screenshots/Settings_Data.png) | ![Report](screenshots/Settings_Reports.png) | ![Rewards](screenshots/Settings_Rewards.png) |
 
 ## The panel
-- **Header line:** gear, the title `Tally`, fight clock, and party DPS (right-aligned, yellow). The settings and rewards windows have the same gear and are titled `Tally - Settings` and `Tally - Rewards`.
+- **Header line:** gear, the title `Tally`, fight clock, party DPS (right-aligned, yellow) and a red **[X]** at the far right that hides the panel (`//tt show`, or the **Panel** block on the settings Columns tab, brings it back). The settings and rewards windows have the same gear and are titled `Tally - Settings` and `Tally - Rewards`.
 - **One line per player:** rank, name, DPS and % of the total. Behind each line is a translucent bar. Its width is that player's share of the top player's damage, and its colour is the player's job colour, or a name-based colour when the job is not known (trusts; pets are green-grey). Your own name is yellow (`//tt mark none` turns that off).
 - Nothing else is on the row until you ask for it (see Settings).
 

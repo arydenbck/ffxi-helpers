@@ -190,6 +190,15 @@ do
   cmd('reset', 'bogus'); assert(chat[#chat]:find('reset %[parse'), 'unknown word shows the usage: ' .. tostring(chat[#chat]))
 end
 
+-- ---- the [X] hides the panel ----
+do
+  local boxp = boxes[1]; local line1 = plain(boxp.text:match('^[^\n]*')); assert(line1:find('%[X%]$'), 'panel header ends with [X]: ' .. line1)
+  cmd('hide'); tick(); assert(not boxp.shown, 'hidden'); cmd('show'); tick(); assert(boxp.shown, 'shown again')
+  local hud_ = require('hud'); local cx, cy = boxp.x + (hud_.close_col + 1) * CW, boxp.y + LH * 0.5
+  H(1, cx, cy, 0, false); H(2, cx, cy, 0, false); tick(); assert(not boxp.shown, 'clicking [X] hides the panel')
+  cmd('show'); tick(); assert(boxp.shown, 'and //tt show brings it back')
+end
+
 -- ---- AE and AE% are separate columns: an exact name picks one ----
 do
   local function on_line() for k = #chat, math.max(1, #chat - 4), -1 do if chat[k]:find('columns on:', 1, true) then return chat[k] end end return '' end

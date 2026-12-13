@@ -39,7 +39,7 @@ local L = lines_of(panel.text)
 
 -- ---- layout: header + rows, nothing else
 eq(L[1]:find('^  Tally') ~= nil, true, 'header: two spaces for the gear, then the title: [' .. plain(L[1]):sub(1, 14) .. ']')
-eq(plain(L[1]):find('/s$') ~= nil, true, 'header ends with party DPS per second')
+eq(plain(L[1]):find('/s %[X%]$') ~= nil, true, 'header ends with party DPS per second, then the [X] hide button')
 local nrows = #L - 1
 eq(nrows >= 2, true, 'rows drawn: ' .. nrows)
 eq(plain(L[2]):find('^1 %S+') ~= nil, true, 'row 1 starts with rank and name: [' .. plain(L[2]):sub(1, 20) .. ']')
@@ -179,15 +179,15 @@ local acc = find_line('Accuracy')
 eq(acc ~= nil, true, 'Accuracy chip is in the window')
 local function green_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 80 and o.g == 170 and o.b == 90 and o.shown then n = n + 1 end end return n end
 local function grey_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 60 and o.g == 64 and o.b == 76 and o.shown then n = n + 1 end end return n end
-eq(green_chips(), 2, 'only the Columns tab and the Timers chip are green to start with'); eq(grey_chips(), #ui.CHIPS + 4, 'every group chip, Reset parse data, Group by party and the Report and Rewards tabs are grey blocks')
+eq(green_chips(), 3, 'only the Columns tab, the Timers chip and the Panel chip are green to start with'); eq(grey_chips(), #ui.CHIPS + 4, 'every group chip, Reset parse data, Group by party and the Report and Rewards tabs are grey blocks')
 local ccx, ccy = cell(acc, 3); local chip; for _, o in ipairs(imgs) do if o.r == 60 and o.shown and ccx >= o.x and ccx <= o.x + o.w and ccy >= o.y and ccy <= o.y + o.h then chip = o end end
 eq(chip ~= nil, true, 'a block sits behind the Accuracy label')
 eq(click(acc, 3), true, 'chip click consumed')
 for _, k in ipairs(metrics.groups.accuracy) do eq(s.cols[k], true, 'accuracy column on: ' .. k) end
-eq(green_chips(), 3, 'the Accuracy block is green now'); eq(chip.r, 80, 'it is the same block that changed colour')
+eq(green_chips(), 4, 'the Accuracy block is green now'); eq(chip.r, 80, 'it is the same block that changed colour')
 hud.update(store, roster, 103)
 eq(plain(lines_of(panel.text)[2]):find('Main%%') ~= nil, true, 'row labels now include Main%')
-eq(click(acc, 3), true, 'click again'); eq(s.cols.acc_main, false, 'group switched back off'); eq(green_chips(), 2, 'block grey again')
+eq(click(acc, 3), true, 'click again'); eq(s.cols.acc_main, false, 'group switched back off'); eq(green_chips(), 3, 'block grey again')
 eq(click(acc, 16), true, 'second chip on the line (Multi)'); eq(s.cols.m_da, true, 'Multi columns on'); click(acc, 16)
 -- the blocks move with the window
 local bx0 = chip.x; local wx0 = win:pos(); local cx0, cy0 = cell(acc, 3); ui.click(cx0 + 0, cy0); ui.click(cx0, cy0)   -- toggle twice: back to grey
@@ -198,7 +198,7 @@ eq(click(pg, 17), true, '[>] click'); eq(plain(lines_of(win.text)[pg]):find('2/'
 eq(click(pg, 9), true, '[<] click'); eq(plain(lines_of(win.text)[pg]):find('1/') ~= nil, true, 'back on page 1')
 -- Group by party chip toggles the setting and turns green
 s.group = false; local gl = find_line('Group by party'); eq(gl ~= nil, true, 'Group by party line is in the window')
-eq(click(gl, 4), true, 'group chip click'); eq(s.group, true, 'grouping on'); eq(green_chips(), 3, 'its block is green'); click(gl, 4); eq(s.group, false, 'grouping off again')
+eq(click(gl, 4), true, 'group chip click'); eq(s.group, true, 'grouping on'); eq(green_chips(), 4, 'its block is green'); click(gl, 4); eq(s.group, false, 'grouping off again')
 -- save / reset still work
 do
   local rp = find_line('Reset parse data'); eq(rp ~= nil, true, 'Reset parse data block on the Columns tab')
@@ -208,6 +208,12 @@ do
   eq(find_line('Reset parse data') ~= nil, true, 'another click cancels the question')
   rp = find_line('Reset parse data'); click(rp, 3); click(find_line('Click again: WIPE'), 3); eq(parse_resets, before + 1, 'second click wipes the combat data')
   eq(find_line('Reset parse data') ~= nil, true, 'back to the plain block')
+end
+do
+  local tx, ty = px + PAD, py + PAD                      -- text origin; the [X] is the last three characters of the header
+  eq(hud.close_col ~= nil, true, 'hud knows where [X] is')
+  eq(hud.close_hit(tx + (hud.close_col + 1) * CW, ty + LH * 0.5), true, 'click zone is the [X] at the right end of the header')
+  eq(hud.close_hit(tx + 2 * CW, ty + LH * 0.5), false, 'not the gear end'); eq(hud.close_hit(tx + (hud.close_col + 1) * CW, ty + LH * 1.5), false, 'not the next line')
 end
 local sv = find_line('[Save]'); eq(click(sv, 2), true, 'save click'); eq(saved, 1, 'save hook called')
 s.cols = { ttws = true }; eq(click(sv, 9), true, 'reset click'); eq(next(s.cols), nil, 'reset clears every extra column')

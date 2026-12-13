@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.8.5'
+_addon.version  = '0.8.6'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -494,6 +494,7 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
     if mtype == 1 then                                      -- left button pressed
         if blocked then return end
         if hud.icon_hit(x, y) then ui.toggle(); swallow[1] = true; return true end
+        if hud.close_hit(x, y) then hud.hide(); windower.add_to_chat(207, '[Tally] panel hidden (//tt show or the Panel block in the settings window brings it back)'); swallow[1] = true; return true end
         if ui.is_open() and ui.click(x, y) then swallow[1] = true; return true end
         if rewards_ui.is_open() and rewards_ui.click(x, y) then swallow[1] = true; return true end
         if settings.visible and hud.contains(x, y) then

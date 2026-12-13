@@ -99,6 +99,15 @@ function hud.icon_hit(mx, my)
     return mx >= r.x and mx <= r.x + r.w and my >= r.y and my <= r.y + r.h
 end
 
+-- Is the point on the [X] at the right end of the header? (hides the panel)
+function hud.close_hit(mx, my)
+    if not (settings and settings.visible and hud.close_col) then return false end
+    local tx, ty, lineh, charw = metrics_of_text()
+    if not tx then return false end
+    local x0 = tx + hud.close_col * charw
+    return mx >= x0 and mx <= x0 + 3 * charw and my >= ty and my <= ty + lineh
+end
+
 -- The panel: x, y, width, height (background included), or nil while hidden.
 function hud.panel_rect()
     if not frame or not settings or not settings.visible then return nil end
@@ -464,10 +473,13 @@ local function build(store, roster, now)
     local state = hud.stopped and ' (stopped)' or store.running(now) and '' or ((store.started() or next(store.players()) ~= nil) and ' (paused)' or ' (waiting)')
     local head_left = string.format('%s%s  %s%s', lead, title, metrics.fmt_time(store.elapsed(now)), state)
     local head_right = (party_dps > 0) and (metrics.fmt_num(party_dps) .. '/s') or ''
-    plain_w = math.max(plain_w, #head_left + 2 + #head_right, 30)
+    local tail = (head_right ~= '' and (head_right .. ' ') or '') .. '[X]'            -- party DPS, then the hide button at the far right
+    plain_w = math.max(plain_w, #head_left + 2 + #tail, 30)
+    hud.close_col = plain_w - 3
     local lines, recs = {}, {}
     local label_cols
-    lines[1] = head_left .. string.rep(' ', math.max(1, plain_w - #head_left - #head_right)) .. (head_right ~= '' and ('\\cs(255,230,120)' .. head_right .. '\\cr') or '')
+    lines[1] = head_left .. string.rep(' ', math.max(1, plain_w - #head_left - #tail)) ..
+        (head_right ~= '' and ('\\cs(255,230,120)' .. head_right .. '\\cr ') or '') .. '\\cs(235,70,70)[X]\\cr'
     -- column labels, only when extra columns are switched on (rank/name/DPS/% are self-explanatory)
     if ncols > 2 and #entries > 0 then
         local labels = {}
