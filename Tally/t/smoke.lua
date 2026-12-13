@@ -177,6 +177,19 @@ do
   cmd('rewards', 'close')
 end
 
+-- ---- //tt reset parse | rewards | all: each clears only its own data ----
+do
+  local R = require('rewards'); local store_ = require('store')
+  local function swing() handlers['action']({ actor_id = 1, category = 1, targets = { { id = 100, actions = { { message = 1, param = 50, animation = 0 } } } } }) end
+  local function players() local n = 0; for _ in pairs(store_.players()) do n = n + 1 end return n end
+  cmd('start'); cmd('reset'); swing(); tick(); handlers['incoming chunk'](0x02D, { ['Param 1'] = 70, Message = 809 })
+  assert(players() > 0 and R.value('ep') == 70, 'something to clear')
+  cmd('reset', 'parse'); assert(players() == 0 and R.value('ep') == 70, 'reset parse clears the combat data and keeps the rewards')
+  swing(); tick(); cmd('reset', 'rewards'); assert(players() > 0 and R.value('ep') == 0, 'reset rewards clears the rewards and keeps the combat data')
+  handlers['incoming chunk'](0x02D, { ['Param 1'] = 70, Message = 809 }); cmd('reset'); assert(players() == 0 and R.value('ep') == 0, 'reset (and reset all) clears both')
+  cmd('reset', 'bogus'); assert(chat[#chat]:find('reset %[parse'), 'unknown word shows the usage: ' .. tostring(chat[#chat]))
+end
+
 -- ---- AE and AE% are separate columns: an exact name picks one ----
 do
   local function on_line() for k = #chat, math.max(1, #chat - 4), -1 do if chat[k]:find('columns on:', 1, true) then return chat[k] end end return '' end

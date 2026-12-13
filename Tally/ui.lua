@@ -51,6 +51,7 @@ end
 
 -- Which tab is showing: 'cols' (settings) or 'report'.
 local tab = 'cols'
+local confirm_parse = false   -- the Reset parse data block has been clicked once (a second click wipes the combat data)
 local confirm            -- name of the template whose [Del] has been clicked once (a second click deletes it)
 ui.MAX_TEMPLATES = 6
 ui.status = ''           -- one line of feedback on the Report tab ("queued 3 lines to Party")
@@ -156,6 +157,8 @@ function ui.layout(s, pg, mode)
     local halted = hooks and hooks.stopped and hooks.stopped() or false
     add(halted and ' Timers: STOPPED  ' or ' Timers: running  ', { { 0, 17, 'run' } })
     decor[#decor + 1] = { #out, 0, 17, 'chip', not halted }
+    add(confirm_parse and ' Click again: WIPE ' or ' Reset parse data  ', { { 0, 18, 'rparse' } })
+    decor[#decor + 1] = { #out, 0, 18, 'chip', false }
     add('')
     add(' Group by party   ', { { 0, 17, 'party' } })
     decor[#decor + 1] = { #out, 0, 17, 'chip', s.group and true or false }
@@ -353,6 +356,7 @@ end
 local function changed() if hooks.refresh then hooks.refresh() end redraw() end
 
 local function do_action(action, key)
+    if action ~= 'rparse' then confirm_parse = false end
     if action == 'close' then ui.close(); return end
     if action == 'prev' then page = page - 1; redraw(); return end
     if action == 'next' then page = page + 1; redraw(); return end
@@ -375,6 +379,11 @@ local function do_action(action, key)
         redraw(); return
     end
     if action == 'rchan' then settings.report.channel = key; redraw(); return end
+    if action == 'rparse' then
+        if confirm_parse then confirm_parse = false; if hooks.reset_parse then hooks.reset_parse() end
+        else confirm_parse = true end
+        redraw(); return
+    end
     if action == 'run' then if hooks.run then hooks.run() end redraw(); return end
     if action == 'ptop' then
         local n = (settings.top or 8) + (key == '+' and 1 or -1)

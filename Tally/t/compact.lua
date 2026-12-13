@@ -32,7 +32,7 @@ local tpl_runs = {}
 local pl, el = snap.read('data/export/Tally_session_1205.csv'); store.load(pl, el)
 hud.self_id = 1; hud.init(s, function() end); hud.screen_height = function() return 1080 end; hud.force(); hud.update(store, roster, 100)
 ui.init(s, { panel_rect = hud.panel_rect, refresh = function() store.mark_dirty(); hud.force() end,
-             save = function() saved = saved + 1 end, template_run = function(n) tpl_runs[#tpl_runs + 1] = n; return 'queued 2 lines to Me only' end, template_delete = function(n) local str = require('report').template_delete(s.templates, n); s.templates = str; return 'deleted ' .. n end, report_send = function() sent_n = sent_n + 1; return 'queued 3 lines to Party' end, report_save = function() saved_n = saved_n + 1; return 'saved report_1.txt' end, screen_height = function() return 1080 end })
+             save = function() saved = saved + 1 end, reset_parse = function() parse_resets = (parse_resets or 0) + 1 end, template_run = function(n) tpl_runs[#tpl_runs + 1] = n; return 'queued 2 lines to Me only' end, template_delete = function(n) local str = require('report').template_delete(s.templates, n); s.templates = str; return 'deleted ' .. n end, report_send = function() sent_n = sent_n + 1; return 'queued 3 lines to Party' end, report_save = function() saved_n = saved_n + 1; return 'saved report_1.txt' end, screen_height = function() return 1080 end })
 local panel = boxes[1]
 eq(panel.sz, 12, 'panel text explicitly set to the configured size'); eq(boxes[2].sz, 12, 'tooltip too')
 local L = lines_of(panel.text)
@@ -179,7 +179,7 @@ local acc = find_line('Accuracy')
 eq(acc ~= nil, true, 'Accuracy chip is in the window')
 local function green_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 80 and o.g == 170 and o.b == 90 and o.shown then n = n + 1 end end return n end
 local function grey_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 60 and o.g == 64 and o.b == 76 and o.shown then n = n + 1 end end return n end
-eq(green_chips(), 2, 'only the Columns tab and the Timers chip are green to start with'); eq(grey_chips(), #ui.CHIPS + 3, 'every group chip, Group by party and the Report and Rewards tabs are grey blocks')
+eq(green_chips(), 2, 'only the Columns tab and the Timers chip are green to start with'); eq(grey_chips(), #ui.CHIPS + 4, 'every group chip, Reset parse data, Group by party and the Report and Rewards tabs are grey blocks')
 local ccx, ccy = cell(acc, 3); local chip; for _, o in ipairs(imgs) do if o.r == 60 and o.shown and ccx >= o.x and ccx <= o.x + o.w and ccy >= o.y and ccy <= o.y + o.h then chip = o end end
 eq(chip ~= nil, true, 'a block sits behind the Accuracy label')
 eq(click(acc, 3), true, 'chip click consumed')
@@ -200,6 +200,15 @@ eq(click(pg, 9), true, '[<] click'); eq(plain(lines_of(win.text)[pg]):find('1/')
 s.group = false; local gl = find_line('Group by party'); eq(gl ~= nil, true, 'Group by party line is in the window')
 eq(click(gl, 4), true, 'group chip click'); eq(s.group, true, 'grouping on'); eq(green_chips(), 3, 'its block is green'); click(gl, 4); eq(s.group, false, 'grouping off again')
 -- save / reset still work
+do
+  local rp = find_line('Reset parse data'); eq(rp ~= nil, true, 'Reset parse data block on the Columns tab')
+  local before = parse_resets or 0
+  eq(click(rp, 3), true, 'first click'); eq(find_line('Click again: WIPE') ~= nil, true, 'asks to click again'); eq(parse_resets or 0, before, 'nothing wiped yet')
+  click(find_line('Group by party'), 3); click(find_line('Group by party'), 3)
+  eq(find_line('Reset parse data') ~= nil, true, 'another click cancels the question')
+  rp = find_line('Reset parse data'); click(rp, 3); click(find_line('Click again: WIPE'), 3); eq(parse_resets, before + 1, 'second click wipes the combat data')
+  eq(find_line('Reset parse data') ~= nil, true, 'back to the plain block')
+end
 local sv = find_line('[Save]'); eq(click(sv, 2), true, 'save click'); eq(saved, 1, 'save hook called')
 s.cols = { ttws = true }; eq(click(sv, 9), true, 'reset click'); eq(next(s.cols), nil, 'reset clears every extra column')
 -- the colour of Save and Reset

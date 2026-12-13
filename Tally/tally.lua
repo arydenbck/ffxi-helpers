@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.8.4'
+_addon.version  = '0.8.5'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -112,6 +112,7 @@ end
 
 local apply_probe          -- set in the rewards section below
 local paused = false      -- true = stopped: nothing is recorded and both timers stand still (zone change, //tt stop)
+local function reset_parse() store.reset(); hud.force() end        -- combat data only; the rewards are separate
 local resume_on_combat = false     -- stopped by a zone change: the next combat starts everything again (a manual stop stays until //tt start)
 local function set_stopped(flag, why, auto)
     if (flag and true or false) == paused then return end
@@ -142,6 +143,7 @@ ui.init(settings, {
     rewards_probe = function() apply_probe() end,
     rewards_open = function() rewards_ui.open() end,
     run = function() set_stopped(not paused) end,
+    reset_parse = function() reset_parse(); windower.add_to_chat(207, '[Tally] combat data cleared; the rewards are kept') end,
     stopped = function() return paused end,
     save = function() config.save(settings); windower.add_to_chat(207, '[Tally] settings saved') end,
     screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
@@ -566,7 +568,7 @@ local function help()
     say('//tt rewards   gains this session (XP, CP, JP, MP, EP and currencies): //tt rewards help')
     say('//tt hits on|off|mark <note>|clear   raw action log for checking added effects and other hits')
     say('//tt stop / //tt start   stop or start both timers and all counting (data kept); a zone change stops them until combat starts')
-    say('//tt reset   //tt pause (toggles stop/start)   //tt debug on|off')
+    say('//tt reset [parse|rewards|all]   clear the combat data, the rewards, or both (default)   //tt pause (toggles stop/start)   //tt debug on|off')
 end
 
 windower.register_event('addon command', function(cmd, ...)
@@ -882,11 +884,21 @@ windower.register_event('addon command', function(cmd, ...)
     elseif cmd == 'show' then hud.show(); store.mark_dirty(); hud.force()
     elseif cmd == 'hide' then hud.hide()
     elseif cmd == 'reset' then
+        local what = args[1] and args[1]:lower() or 'all'
         local n = 0
         for _ in pairs(store.players()) do n = n + 1 end
-        store.reset(); hud.force(); rewards.reset()
-        say('cleared %d players and the rewards (//tt rewards reset clears only the rewards)', n)
-        log('reset: cleared %d players', n)
+        if what == 'parse' or what == 'damage' or what == 'dps' then
+            reset_parse(); say('cleared the combat data (%d players); the rewards are kept (//tt reset rewards clears those)', n)
+        elseif what == 'rewards' then
+            rewards.reset(); rewards_ui.refresh(); say('rewards cleared; the combat data is kept (//tt reset parse clears that)')
+        elseif what == 'all' or what == 'both' then
+            reset_parse(); rewards.reset(); rewards_ui.refresh()
+            say('cleared %d players and the rewards (//tt reset parse = combat data only, //tt reset rewards = rewards only)', n)
+        else
+            say('//tt reset [parse|rewards|all]   combat data only, rewards only, or both (the default)')
+            return
+        end
+        log('reset %s: %d players', what, n)
     elseif cmd == 'pause' then
         set_stopped(not paused)
     elseif cmd == 'stop' then
