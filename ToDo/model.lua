@@ -111,17 +111,27 @@ local function strip_done(list)
 end
 function M.clear_done(m) return strip_done(m.items) end
 
--- every visible item in order: { path, node, depth }
+-- every visible item in order: { path, node, depth }. With m.sorted the top-level entries are shown High, Medium, Low (equal priorities
+-- keep their order); their numbers (paths) are always the real ones, so turning the sort off gives the original order back.
+local RANK = { high = 1, medium = 2, low = 3 }
 function M.flatten(m)
     local out = {}
-    local function walk(list, base)
-        for i, n in ipairs(list) do
+    local function walk(list, base, sorted)
+        local order = {}
+        for i = 1, #list do order[i] = i end
+        if sorted then table.sort(order, function(a, b)
+            local ra, rb = RANK[list[a].pri or 'medium'] or 2, RANK[list[b].pri or 'medium'] or 2
+            if ra ~= rb then return ra < rb end
+            return a < b
+        end) end
+        for _, i in ipairs(order) do
+            local n = list[i]
             local p = {}; for k, v in ipairs(base) do p[k] = v end; p[#p + 1] = i
             out[#out + 1] = { path = p, node = n, depth = #p - 1 }
-            walk(n.subs, p)
+            walk(n.subs, p, false)
         end
     end
-    walk(m.items, {})
+    walk(m.items, {}, m.sorted)
     return out
 end
 
@@ -145,22 +155,6 @@ function M.cycle_priority(m, path)
     local n = M.get(m, path); if not n then return nil, 'no item ' .. M.path_str(path or {}) end
     if #path > 1 then return nil, 'priority is for top-level entries only' end
     n.pri = NEXT[n.pri or 'medium']; return n.pri
-end
-
--- Sort the top-level entries by priority (high, medium, low). The sort is stable: entries of the same priority keep their order,
--- and every entry keeps its sub-items in their existing order (sub-items are never reordered or moved). Returns how many entries moved.
-local RANK = { high = 1, medium = 2, low = 3 }
-function M.sort_priority(m)
-    local items, order = m.items, {}
-    for i, n in ipairs(items) do order[i] = { n = n, i = i } end
-    table.sort(order, function(a, b)
-        local ra, rb = RANK[a.n.pri or 'medium'] or 2, RANK[b.n.pri or 'medium'] or 2
-        if ra ~= rb then return ra < rb end
-        return a.i < b.i
-    end)
-    local moved = 0
-    for i, o in ipairs(order) do if o.i ~= i then moved = moved + 1 end; items[i] = o.n end
-    return moved
 end
 
 -- ---- tabs: a workspace holds several lists ({ name, items })
@@ -206,7 +200,7 @@ end
 function M.serialize_ws(ws)
     local out = { 'A\t' .. ws.active }
     if ws.updated then out[#out + 1] = 'U\t' .. ws.updated end
-    for _, t in ipairs(ws.tabs) do out[#out + 1] = 'T\t' .. t.name; out[#out + 1] = (M.serialize(t):gsub('\n$', '')) end
+    for _, t in ipairs(ws.tabs) do out[#out + 1] = 'T\t' .. t.name .. (t.sorted and '\tS' or ''); out[#out + 1] = (M.serialize(t):gsub('\n$', '')) end
     return (table.concat(out, '\n'):gsub('\n\n+', '\n')) .. '\n'
 end
 function M.deserialize_ws(str)
@@ -216,10 +210,11 @@ function M.deserialize_ws(str)
     for line in tostring(str or ''):gmatch('[^\r\n]+') do
         local a = line:match('^A\t(%d+)$')
         local u = line:match('^U\t(%d+)$')
-        local t = line:match('^T\t(.*)$')
+        local t, sflag = line:match('^T\t(.-)\t(S)$')
+        if not t then t = line:match('^T\t(.*)$') end
         if a then ws.active = tonumber(a)
         elseif u then ws.updated = tonumber(u)
-        elseif t then flush(); cur = { name = tname(t) ~= '' and tname(t) or 'Main', items = {} }
+        elseif t then flush(); cur = { name = tname(t) ~= '' and tname(t) or 'Main', items = {}, sorted = sflag == 'S' or nil }
         else
             if not cur then cur = { name = 'Main', items = {} } end      -- a file from before tabs existed
             body[#body + 1] = line

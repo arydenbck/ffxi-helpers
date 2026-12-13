@@ -61,7 +61,7 @@ function V.layout(m, st)
         end
         add(text, z)
     end
-    chips('', { { 'Add item', 'add', false }, { 'Clear done', 'clear', false }, { 'Sort priority', 'sortpri', false }, { st.shared and 'All characters' or 'This character', 'share', st.shared and true or false } })
+    chips('', { { 'Add item', 'add', false }, { 'Clear done', 'clear', false }, { 'Sort priority', 'sortpri', st.sorted and true or false }, { st.shared and 'All characters' or 'This character', 'share', st.shared and true or false } })
     local rows = model.flatten(m)
     local per = math.max(1, st.per_page or 15)
     local pages = math.max(1, math.ceil(#rows / per))

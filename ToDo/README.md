@@ -1,4 +1,4 @@
-# ToDo (version 0.4.2)
+# ToDo (version 0.5.0)
 
 > ## ⬇️ Download
 > **[Download ToDo.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/todo-latest/ToDo.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load todo`.
@@ -21,7 +21,7 @@ A simple to-do list window with tabs. Tick items off, delete them, nest sub-item
 - **`[ ]` / `[x]`** ticks an item. Ticking an item ticks its sub-items too; unticking reopens them.
 - **Click an item's text** to edit it.
 - **Priority:** the letter at the far left of each row shows it: red `H` High, yellow `M` Medium (the default), blue `L` Low. Click it to cycle M, H, L, or use `//todo pri <n> high|medium|low`. Priority applies to top-level entries only (sub-items have none for now). A faint line separates the entries, with 3 px of extra air between them (`row_gap` in the addon's settings file) and 5 px between the entry text and the buttons (`right_gap`).
-- **Sort priority** (button beside Clear done, or `//todo sort`) orders the open tab High, Medium, Low. It is stable: entries with the same priority keep their order, and every entry keeps its sub-items in their existing order underneath it. Only top-level entries move.
+- **Sort priority** (button beside Clear done, or `//todo sort [on|off]`) shows the open tab High, Medium, Low. It is a view, not a rewrite: every entry keeps its real number (so `3` is still `3` on screen and in the commands), equal priorities keep their order, and sub-items stay in order under their entry. Click the button again to get the original order back. While it is on, top-level entries cannot be moved with `^` `v` `>` (turn it off first). It is saved per tab.
 - Buttons on each row: `^` `v` move it up / down among its siblings (its sub-items travel with it), `<` `>` move it out of / into the item above it (nest it), `+` adds a sub-item, `x` deletes it.
 - **Clear done** removes ticked items. **`[X]`** hides the window (`//todo` brings it back). Drag the window anywhere; the position is saved.
 - Items nest three levels deep (item, sub-item, sub-sub-item). Long text wraps. More than 15 items page with `[<]` `[>]` (`//todo rows n`).
@@ -50,7 +50,7 @@ Items are addressed by the number shown in the window: `2` is the second item, `
 | `//todo in <n>` / `out <n>` | nest under the item above / move back out |
 | `//todo edit <n> <text>` | change the text |
 | `//todo clear` | remove done items |
-| `//todo sort` | sort the open tab by priority |
+| `//todo sort [on\|off]` | show the open tab in priority order (numbers unchanged) |
 | `//todo tab` | list tabs; `//todo tab <n or name>` opens one |
 | `//todo tab add <name>`, `rename <name>`, `del`, `left`, `right` | manage tabs (the open tab) |
 | `//todo list` | print the open tab in chat |

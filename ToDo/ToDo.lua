@@ -1,6 +1,6 @@
 _addon.name     = 'ToDo'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.4.2'
+_addon.version  = '0.5.0'
 _addon.commands = { 'todo', 'td' }
 
 -- ToDo: a simple to-do list window. Items can be ticked off, deleted, reordered and nested (sub-items).
@@ -121,7 +121,7 @@ end
 local function redraw()
     if not frame then return end
     st.per_page = settings.rows or 15; st.shared = settings.shared
-    st.updated = stamp()
+    st.updated = stamp(); st.sorted = list.sorted
     st.tabnames = {}; for i, tb in ipairs(ws.tabs) do st.tabnames[i] = tb.name end
     st.active = ws.active
     local pages
@@ -169,9 +169,10 @@ local function fail(why) st.status = why or ''; redraw(); return false end
 local actions = {}
 function actions.toggle(p) local ok, e = model.toggle(list, p); if ok == nil then return fail(e) end changed() end
 function actions.del(p) local ok, e = model.remove(list, p); if not ok then return fail(e) end changed('deleted ' .. model.path_str(p)) end
-function actions.up(p) local np, e = model.move(list, p, -1); if not np then return fail(e) end changed('moved to ' .. model.path_str(np)) end
-function actions.down(p) local np, e = model.move(list, p, 1); if not np then return fail(e) end changed('moved to ' .. model.path_str(np)) end
-actions['in'] = function(p) local np, e = model.indent(list, p); if not np then return fail(e) end changed('now ' .. model.path_str(np)) end
+local function locked(p) if list.sorted and #p == 1 then fail('top-level entries are in priority order: click Sort priority to turn it off before reordering'); return true end end
+function actions.up(p) if locked(p) then return end local np, e = model.move(list, p, -1); if not np then return fail(e) end changed('moved to ' .. model.path_str(np)) end
+function actions.down(p) if locked(p) then return end local np, e = model.move(list, p, 1); if not np then return fail(e) end changed('moved to ' .. model.path_str(np)) end
+actions['in'] = function(p) if locked(p) then return end local np, e = model.indent(list, p); if not np then return fail(e) end changed('now ' .. model.path_str(np)) end
 function actions.out(p) local np, e = model.outdent(list, p); if not np then return fail(e) end changed('now ' .. model.path_str(np)) end
 function actions.sub(p) if not model.get(list, p) then return fail('no item') end st.input = { mode = 'sub', buf = '', path = p }; redraw() end
 function actions.edit(p) local n = model.get(list, p); if not n then return fail('no item') end st.input = { mode = 'edit', buf = n.text, path = p }; redraw() end
@@ -191,7 +192,7 @@ function actions.deltab()
     use(ws.active); st.page = 1; changed('tab deleted')
 end
 function actions.none() end
-function actions.sortpri() local n = model.sort_priority(list); changed(n == 0 and 'already in priority order' or ('sorted by priority (' .. n .. ' moved)')) end
+function actions.sortpri() list.sorted = (not list.sorted) or nil; changed(list.sorted and 'sorted by priority (numbers unchanged; click Sort priority again for the original order)' or 'original order') end
 function actions.pri(p) local v, e = model.cycle_priority(list, p); if not v then return fail(e) end changed(model.path_str(p) .. ': ' .. v .. ' priority') end
 function actions.close() set_visible(false) end
 
@@ -367,7 +368,7 @@ local HELP = {
     '//todo edit <n> <text>   change the text  //todo clear            remove done items',
     '//todo tab [n|name]  list / open tabs;  //todo tab add|rename <name>, tab del, tab left|right',
     '//todo pri <n> high|medium|low   set the priority of an item (the H / M / L letter at the left of a row cycles it)',
-    '//todo sort          order the open tab by priority (high, medium, low; sub-items stay in order under their entry)',
+    '//todo sort          show the open tab in priority order (numbers stay the same; again = original order)',
     '//todo list          print the list       //todo share [on|off]   one list for all characters / per character',
     '//todo show|hide|pos x y|size n|rows n',
 }
@@ -411,7 +412,9 @@ windower.register_event('addon command', function(cmd, ...)
     elseif cmd == 'del' or cmd == 'delete' or cmd == 'rm' then local p = path_arg(a[1]); if p then run('del', p) end
     elseif cmd == 'up' or cmd == 'down' or cmd == 'in' or cmd == 'out' then local p = path_arg(a[1]); if p then run(cmd, p) end
     elseif cmd == 'clear' then run('clear')
-    elseif cmd == 'sort' then run('sortpri')
+    elseif cmd == 'sort' then
+        local v = a[1] and a[1]:lower()
+        if (v == 'on' and list.sorted) or (v == 'off' and not list.sorted) then say('already %s', v) else run('sortpri') end
     elseif cmd == 'tab' or cmd == 'tabs' then
         local sub = a[1] and a[1]:lower()
         local rest = table.concat(a, ' ', 2)

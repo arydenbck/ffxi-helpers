@@ -41,27 +41,21 @@ do
   eq(model.deserialize('0\t1\told line\n').items[1].pri, 'medium', 'older files load as normal'); eq(model.deserialize('0\t1\told line\n').items[1].done, true, 'and keep done')
 end
 
--- sort by priority keeps sub-item order and equal priorities stable
+-- sort by priority is a view: numbers stay the real ones and turning it off gives the original order back
 do
-  local sm = model.new()
+  local sm = model.new(); sm.name = 'x'
   for _, w in ipairs({ 'a', 'b', 'c', 'd' }) do model.add(sm, w) end
   model.add(sm, 'a2', { 1 }); model.add(sm, 'a1', { 1 }); model.add(sm, 'c1', { 3 })
   model.set_priority(sm, { 1 }, 'low'); model.set_priority(sm, { 2 }, 'high'); model.set_priority(sm, { 4 }, 'high')
-  eq(model.sort_priority(sm) > 0, true, 'something moved')
-  local o = {}; for _, n in ipairs(sm.items) do o[#o + 1] = n.text end
-  eq(table.concat(o, ','), 'b,d,c,a', 'high (original order), medium, low')
-  eq(sm.items[4].subs[1].text .. sm.items[4].subs[2].text, 'a2a1', 'sub-items keep their order and stay with their entry')
-  eq(model.sort_priority(sm), 0, 'a second sort moves nothing')
-end
-
--- sub-items carry no priority for now
-do
-  local pm = model.new(); model.add(pm, 'a'); model.add(pm, 's', { 1 })
-  eq(select(2, model.set_priority(pm, { 1, 1 }, 'high')), 'priority is for top-level entries only', 'no priority on sub-items')
-  eq(select(2, model.cycle_priority(pm, { 1, 1 })), 'priority is for top-level entries only', 'no cycling either')
-  local l, z = require('view').layout(pm, { tabnames = { 'Main' }, active = 1, per_page = 15 })
-  local sub; for i, ln in ipairs(l) do if ln:find('1%.1') then sub = i end end
-  eq(l[sub]:sub(1, 1), ' ', 'no letter on a sub-item row'); eq(z[sub][1][3], 'none', 'and nothing to click')
+  local function order() local o = {}; for _, r in ipairs(model.flatten(sm)) do o[#o + 1] = model.path_str(r.path) .. r.node.text end return table.concat(o, ' ') end
+  local before = order()
+  sm.sorted = true
+  eq(order(), '2b 4d 3c 3.1c1 1a 1.1a2 1.2a1', 'sorted: high, medium, low; entries keep their real numbers; sub-items stay in order')
+  eq(model.get(sm, { 1 }).text, 'a', 'item 1 is still a')
+  local back = model.deserialize_ws(model.serialize_ws({ tabs = { sm }, active = 1 })).tabs[1]
+  eq(back.sorted, true, 'the sorted view is saved')
+  sm.sorted = nil
+  eq(order(), before, 'turned off: the original order is back')
 end
 
 -- ---- tabs
@@ -217,6 +211,12 @@ do
   eq(handlers['keyboard'](28, true), true, 'enter press swallowed'); eq(st_open == nil, true, 'placeholder')
   eq(handlers['keyboard'](28, false), true, 'enter release swallowed after the box closed')
   eq(handlers['keyboard'](28, false), nil, 'a later stray release is not')
+end
+-- the sort toggle in the window
+do
+  cmd('sort', 'on'); eq(plain(win.text):find('sorted by priority') ~= nil, true, 'sort turns on')
+  cmd('up', '2'); eq(plain(win.text):find('priority order') ~= nil, true, 'top-level entries cannot be moved while sorted: ' .. plain(win.text))
+  click_at(line_of('Sort priority'), 33); release(); eq(plain(win.text):find('original order') ~= nil, true, 'the button turns it off again')
 end
 -- 3 px of air between entries, none elsewhere
 do
