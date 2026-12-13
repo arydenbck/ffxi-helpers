@@ -291,7 +291,7 @@ for _, c in ipairs(extra2) do metrics.columns[#metrics.columns + 1] = c end
 -- ---- Burst / skillchain peaks and damage shares (hidden by default; //tally mbsc, //tally share) ----
 -- Max and average per magic burst / skillchain, and each source's share of that player's own total damage.
 -- Shares: Mel% = melee (main + off hand, ranged not included), WSk% = weapon skills, SCh% = skillchains,
--- Spl% = spell damage that was not a burst, Mag% = all magic (Spl + magic bursts).
+-- Spl% = spell damage that was not a burst, Mag% = all magic (Spl + magic bursts), AE% = additional effects (enspells, weapon procs).
 local function avg_of(sum, n) return function(r) return r[n] > 0 and metrics.fmt_num(r[sum] / r[n]) or '-' end end
 local function share(fn)
     return function(r)
@@ -311,6 +311,7 @@ local extra3 = {
     { 'psc',     'SCh%',   6, share(function(r) return r.sc end), true },
     { 'pspell',  'Spl%',   6, share(function(r) return r.spell end), true },
     { 'pmagic',  'Mag%',   6, share(function(r) return r.spell + r.mb end), true },
+    { 'padd',    'AE%',    6, share(function(r) return r.add end), true },
 }
 for _, c in ipairs(extra3) do metrics.columns[#metrics.columns + 1] = c end
 
@@ -335,7 +336,7 @@ metrics.groups = {
     healing  = { 'heal', 'hps', 'healn', 'healavg', 'healmax' },
     mbsc     = { 'mbmax', 'mbavg', 'scmax', 'scavg' },
     ttws     = { 'ttws' },
-    share    = { 'pmelee', 'pws', 'psc', 'pspell', 'pmagic' },
+    share    = { 'pmelee', 'pws', 'psc', 'pspell', 'pmagic', 'padd' },
     rewards  = { 'rxp', 'rlp', 'rmp', 'rcp', 'rjp', 'rep' },
     multi    = { 'm_rnds', 'm_da', 'm_ta', 'm_qa', 'm_avg', 'o_rnds', 'o_da', 'o_ta', 'o_qa', 'o_avg' },
 }

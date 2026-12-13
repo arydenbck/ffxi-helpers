@@ -51,14 +51,14 @@ for _, g in ipairs({ 'mbsc', 'share' }) do
   eq(type(metrics.groups[g]), 'table', g .. ' group')
   for _, k in ipairs(metrics.groups[g]) do eq(metrics.col_on({}, col[k]), false, k .. ' hidden by default') end
 end
--- header names do not collide with other columns after normalisation
+-- header names do not collide with other columns after normalisation ('ae' for AE and 'ae%' for AE% is allowed: //tt cols takes an exact name first)
 local seen = {}
 local function norm(x) return (tostring(x):lower():gsub('[%s%%#/]', '')) end
 local mine = {}
 for _, g in ipairs({ 'mbsc', 'share' }) do for _, k in ipairs(metrics.groups[g]) do mine[k] = true end end
 for _, c in ipairs(metrics.columns) do   -- (older columns share a few names already; only the new ones are checked)
   for _, n in ipairs({ norm(c[1]), norm(c[2]) }) do
-    if seen[n] and seen[n] ~= c[1] and (mine[c[1]] or mine[seen[n]]) then fails = fails + 1; print('FAIL name clash', n, seen[n], c[1]) end
+    if seen[n] and seen[n] ~= c[1] and (mine[c[1]] or mine[seen[n]]) and n ~= 'ae' then fails = fails + 1; print('FAIL name clash', n, seen[n], c[1]) end
     seen[n] = c[1]
   end
 end
@@ -82,4 +82,12 @@ rows = metrics.damage_rows(store.players(), false, 100); eq(cell('ttws', rows[1]
 -- survives export/import
 local path2 = os.tmpname(); snap.write(path2, store.players(), 1, 't'); local b2 = snap.read(path2); os.remove(path2)
 rows = metrics.damage_rows(b2, false, 100); eq(cell('ttws', rows[1]), '12.0s', 'ttws after import')
+-- AE% : additional effect damage as a share of the player's own total (AE itself is in the total)
+store.reset()
+local ca = store.player(11, { name = 'C', kind = 'pc', owner = 11 })
+store.swing(ca, 'main', 'hit', 1000); store.other(ca, 'add', 'Additional effect', 250)
+local cd = store.player(12, { name = 'D', kind = 'pc', owner = 12 }); store.swing(cd, 'main', 'hit', 500)
+local rc = {}; for _, r in ipairs(metrics.damage_rows(store.players(), false, 100)) do rc[r.name] = r end
+eq(cell('add', rc.C), '250', 'AE total'); eq(cell('padd', rc.C), '20.0%', 'AE% = 250 / 1250')
+eq(cell('padd', rc.D), '-', 'no added effect: no AE%')
 print(fails == 0 and 'phase4 ok' or (fails .. ' failures'))

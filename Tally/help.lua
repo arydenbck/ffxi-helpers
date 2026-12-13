@@ -77,6 +77,7 @@ help.entries = {
     pws      = { 'Weapon skill share', "Weapon skill damage as a share of this player's own total damage." },
     psc      = { 'Skillchain share', "Skillchain damage as a share of this player's own total damage." },
     pspell   = { 'Spell share', "Spell damage (magic bursts not included) as a share of this player's own total damage." },
+    padd     = { 'Additional effect share', "Additional effect damage (enspells, weapon procs) as a share of this player's own total damage. The AE column has the damage itself." },
     pmagic   = { 'Magic share', "All magic, spells plus magic bursts, as a share of this player's own total damage." },
 }
 

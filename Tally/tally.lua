@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.8.3'
+_addon.version  = '0.8.4'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -803,8 +803,14 @@ windower.register_event('addon command', function(cmd, ...)
                     for _, k in ipairs(metrics.groups[a]) do want[k] = true end
                 else
                     local hit = false
+                    local exact = tostring(args[i]):lower()       -- an exact key or header wins ("ae" is AE, "ae%" is AE%)
                     for _, c in ipairs(metrics.columns) do
-                        if norm(c[1]) == a or norm(c[2]) == a then want[c[1]] = true; hit = true end
+                        if c[1] == exact or c[2]:lower() == exact then want[c[1]] = true; hit = true end
+                    end
+                    if not hit then
+                        for _, c in ipairs(metrics.columns) do
+                            if norm(c[1]) == a or norm(c[2]) == a then want[c[1]] = true; hit = true end
+                        end
                     end
                     if not hit then unknown[#unknown + 1] = args[i] end
                 end

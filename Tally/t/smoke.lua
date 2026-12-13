@@ -177,6 +177,16 @@ do
   cmd('rewards', 'close')
 end
 
+-- ---- AE and AE% are separate columns: an exact name picks one ----
+do
+  local function on_line() for k = #chat, math.max(1, #chat - 4), -1 do if chat[k]:find('columns on:', 1, true) then return chat[k] end end return '' end
+  cmd('cols', 'off', 'all'); cmd('cols', 'on', 'ae%')
+  assert(on_line():find('padd', 1, true) and not on_line():find('%f[%a]add%f[%A]'), 'cols on ae% turns on AE% only: ' .. on_line())
+  cmd('cols', 'off', 'all'); cmd('cols', 'on', 'ae')
+  assert(on_line():find('%f[%a]add%f[%A]') and not on_line():find('padd', 1, true), 'cols on ae turns on AE only: ' .. on_line())
+  cmd('cols', 'off', 'all')
+end
+
 -- ---- //tt hits: raw action log ----
 do
   os.remove('./data/tally_hits.log')
