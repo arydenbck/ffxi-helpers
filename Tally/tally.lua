@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.7.9'
+_addon.version  = '0.8.3'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
@@ -42,7 +42,7 @@ local defaults = {
     icon = 'image',       -- gear in the header: 'image' (icon.png) or 'text' (a * in the header; use if the image shows behind the panel)
     order = '',           -- comma-separated column keys in the order to show them (set from the settings window)
     gap = 5,
-    rewards = { pins = 'xp,lp,mp,cp,jp,ep', auto = false, probe = false, x = -1, y = -1 },   -- //tt rewards: pinned list, automatic currency reads, probe log, window position
+    rewards = { pins = 'xp,lp,mp,cp,jp,ep', auto = false, probe = false, onload = true, x = -1, y = -1 },   -- //tt rewards: pinned list, automatic currency reads, probe log, window position
     debug = false,        -- new and untested: off until asked for
     hud = {
         pos = { x = 100, y = 200 },
@@ -111,6 +111,17 @@ local function hud_report_save(name, fmt, keys)
 end
 
 local apply_probe          -- set in the rewards section below
+local paused = false      -- true = stopped: nothing is recorded and both timers stand still (zone change, //tt stop)
+local resume_on_combat = false     -- stopped by a zone change: the next combat starts everything again (a manual stop stays until //tt start)
+local function set_stopped(flag, why, auto)
+    if (flag and true or false) == paused then return end
+    paused = flag and true or false
+    resume_on_combat = paused and auto and true or false
+    if paused then store.stop(os.clock()); rewards.stop() else rewards.start() end
+    hud.set_stopped(paused); store.mark_dirty(); hud.force(); rewards_ui.refresh(); ui.refresh()
+    windower.add_to_chat(207, '[Tally] ' .. (paused and ('STOPPED' .. (why and (': ' .. why) or '') .. '. Timers stand still until combat starts (or //tt start); your data is kept.')
+        or ('started: recording and timers running again' .. (why and (' (' .. why .. ')') or ''))))
+end
 ui.init(settings, {
     template_run = function(name)
         local keys, limit = report.template_keys(settings.templates, name)
@@ -130,13 +141,14 @@ ui.init(settings, {
     rewards_changed = function() store.mark_dirty() end,
     rewards_probe = function() apply_probe() end,
     rewards_open = function() rewards_ui.open() end,
+    run = function() set_stopped(not paused) end,
+    stopped = function() return paused end,
     save = function() config.save(settings); windower.add_to_chat(207, '[Tally] settings saved') end,
     screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
     screen_width = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_x_res end,
 })
 store.mark_dirty()   -- draw the empty panel on the first frame
 
-local paused = false
 local last_tick = 0
 local last_gil = -10
 local cnt = { actions = 0, engaged = 0 }
@@ -242,10 +254,17 @@ end
 
 -- ---------------- packet events ----------------
 windower.register_event('action', function(act)
-    if paused then return end
+    if paused and not resume_on_combat then return end
     local now = os.clock()
     roster.update(now)
     local events, engaged = classify.action(act, roster, now)
+    if paused then
+        -- stopped by a zone change: the first sign of combat (we act against an enemy, or an enemy acts on us) starts it all again
+        local combat = engaged
+        for i = 1, #events do if events[i].t == 'taken' or events[i].t == 'avoid' then combat = true end end
+        if not combat then return end
+        set_stopped(false, 'combat started')
+    end
     if hits_on then hits_write(act, events) end
     cnt.actions = cnt.actions + 1
     if engaged then cnt.engaged = cnt.engaged + 1 end
@@ -314,6 +333,7 @@ local function rewards_refresh()
     return 'wait a second, then try again'
 end
 rewards_ui.init(settings, {
+    run = function() set_stopped(not paused); return paused and 'stopped' or 'started' end,
     settings = function() ui.show_tab('rewards') end,
     panel_rect = hud.panel_rect,
     screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
@@ -443,6 +463,7 @@ local function reload_roster()
 end
 
 windower.register_event('zone change', function()
+    set_stopped(true, 'you changed zone', true)
     reload_roster()
     if settings.rewards.auto then rewards.trigger(os.clock(), 'zone change') end
 end)
@@ -450,6 +471,7 @@ windower.register_event('login', reload_roster)
 windower.register_event('logout', function() hud.self_id = nil end)
 windower.register_event('load', function()
     reload_roster()
+    if settings.rewards.onload ~= false then rewards_ui.open() end      -- the Rewards window shows whenever Tally is loaded or reloaded
     log('Tally %s loaded', _addon.version)
 end)
 -- Mouse: the gear, the settings window, and dragging the panel. The panel is dragged here (not by the texts
@@ -543,7 +565,8 @@ local function help()
     say('//tt export [name] csv   //tt import <name>   (full-precision test data)')
     say('//tt rewards   gains this session (XP, CP, JP, MP, EP and currencies): //tt rewards help')
     say('//tt hits on|off|mark <note>|clear   raw action log for checking added effects and other hits')
-    say('//tt reset   //tt pause   //tt debug on|off')
+    say('//tt stop / //tt start   stop or start both timers and all counting (data kept); a zone change stops them until combat starts')
+    say('//tt reset   //tt pause (toggles stop/start)   //tt debug on|off')
 end
 
 windower.register_event('addon command', function(cmd, ...)
@@ -859,8 +882,11 @@ windower.register_event('addon command', function(cmd, ...)
         say('cleared %d players and the rewards (//tt rewards reset clears only the rewards)', n)
         log('reset: cleared %d players', n)
     elseif cmd == 'pause' then
-        paused = not paused
-        say(paused and 'paused (recording stopped)' or 'resumed')
+        set_stopped(not paused)
+    elseif cmd == 'stop' then
+        if paused then say('already stopped (//tt start to resume)') else set_stopped(true, '//tt stop') end
+    elseif cmd == 'start' then
+        if not paused then say('already running') else set_stopped(false) end
     elseif cmd == 'hits' then
         local sub = args[1] and args[1]:lower()
         if sub == 'on' then

@@ -8,8 +8,8 @@ local metrics = require('metrics')
 local gear = require('gear')
 local g = gear.new()
 
-local W = 42              -- characters per line, margins included
-local CONTENT = 38
+local W = 54              -- characters per line, margins included
+local CONTENT = 50
 local frame, settings, hooks
 local is_open, pending, drag = false, false, nil
 local lines, zones = {}, {}
@@ -32,10 +32,12 @@ function M.layout(s)
     local out, zs, cols = {}, {}, {}
     local function add(c, z, col) out[#out + 1] = framed(c); zs[#out] = z or {}; cols[#out] = col; return #out end
     local rs = s.rewards or {}
-    add(fit(' Tally - Rewards', 35) .. '[X]', { { 35, 37, 'close' }, { -2, -1, 'settings' } }, { 255, 255, 255 })
-    add(string.format('since %s   %s', os.date('%H:%M', rewards.since()), metrics.fmt_time(rewards.elapsed())), nil, { 150, 165, 200 })
+    local btn = rewards.is_stopped() and '[Start]' or '[Stop]'          -- centred in the space between the title and [X]
+    local from = 16 + math.floor((47 - 16 - #btn) / 2)
+    add(fit(' Tally - Rewards', from) .. fit(btn, 47 - from) .. '[X]', { { 47, 49, 'close' }, { -2, -1, 'settings' }, { from, from + #btn - 1, 'run' } }, { 255, 255, 255 })
+    add(string.format('since %s   %s%s', os.date('%H:%M', rewards.since()), metrics.fmt_time(rewards.elapsed()), rewards.is_stopped() and '   STOPPED' or ''), nil, rewards.is_stopped() and { 255, 190, 90 } or { 150, 165, 200 })
     add('')
-    add(fit('Item', 15) .. rfit('Gained', 10) .. rfit('Spent', 6) .. rfit('/hour', 7), nil, { 150, 165, 200 })
+    add(fit('Item', 15) .. rfit('Gained', 10) .. rfit('Spent', 8) .. rfit('Rolling', 9) .. rfit('/hour', 8), nil, { 150, 165, 200 })
     local rows = rewards.rows(rs.pins or rewards.DEFAULT_PINS)
     local missing = false
     if #rows == 0 then add('nothing pinned: settings > Rewards', nil, { 120, 126, 140 }) end
@@ -43,9 +45,10 @@ function M.layout(s)
         local gained = r.known and rewards.fmt(r.value) or '-'
         local per = (r.known and (r.value or 0) > 0) and rewards.short(r.per_hour or 0) or ''
         local spent = (r.known and (r.spent or 0) > 0) and rewards.short(r.spent) or ''
+        local roll = (r.known and (r.value or 0) > 0) and rewards.short(r.rolling or 0) or ''
         if not r.known and r.key ~= 'gil' then missing = true end
         local col = (not r.known and { 120, 126, 140 }) or ((r.value or 0) > 0 and { 120, 235, 120 }) or { 235, 235, 235 }
-        add(fit(r.label, 15) .. rfit(gained, 10) .. rfit(spent, 6) .. rfit(per, 7), nil, col)
+        add(fit(r.label, 15) .. rfit(gained, 10) .. rfit(spent, 8) .. rfit(roll, 9) .. rfit(per, 8), nil, col)
     end
     add('')
     if missing and not rewards.has_snapshot() then
@@ -61,10 +64,13 @@ end
 
 local function colour(l, c, line_no)
     if line_no == 1 then
-        return '\\cs(255,255,255)' .. l:gsub('%[X%]', '\\cr\\cs(235,70,70)[X]\\cr', 1)
+        l = l:gsub('%[X%]', '\\cr\\cs(235,70,70)[X]\\cr', 1)
+        l = l:gsub('%[Start%]', '\\cr\\cs(80,220,80)[Start]\\cr\\cs(255,255,255)', 1)
+        l = l:gsub('%[Stop%]', '\\cr\\cs(235,70,70)[Stop]\\cr\\cs(255,255,255)', 1)
+        return '\\cs(255,255,255)' .. l
     end
     l = l:gsub('%[Refresh%]', '\\cs(120,190,255)[Refresh]\\cr', 1):gsub('%[Reset%]', '\\cs(235,70,70)[Reset]\\cr', 1)
-         :gsub('%[Report%]', '\\cs(80,220,80)[Report]\\cr', 1):gsub('%[Save file%]', '\\cs(120,190,255)[Save file]\\cr', 1)
+         :gsub('%[Start%]', '\\cs(80,220,80)[Start]\\cr', 1):gsub('%[Stop%]', '\\cs(235,70,70)[Stop]\\cr', 1):gsub('%[Report%]', '\\cs(80,220,80)[Report]\\cr', 1):gsub('%[Save file%]', '\\cs(120,190,255)[Save file]\\cr', 1)
     if c then l = string.format('\\cs(%d,%d,%d)%s\\cr', c[1], c[2], c[3], l) end
     return l
 end

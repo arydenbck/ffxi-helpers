@@ -145,4 +145,33 @@ eq(one('zeni').value, 4, 'zeni +4'); eq(one('legion').spent, 50, 'legion spent 5
 local per = 0; for _, r in ipairs(R.rows('assault_all')) do per = per + r.value end; eq(per, 65, 'assault +65 in Periqia')
 eq(table.concat(R.labels_report(), ' '):find('Resistance Credits[^\n]*not tracked') ~= nil, true, 'op credits did not swallow resistance credits')
 
+
+-- ---- rolling rate (PointWatch's method), stop / start ----
+do
+  local real_clock = os.clock
+  local T = 0; os.clock = function() return T end
+  R.wipe(); R.set_self('A', 1, 'Ninja', 0)
+  for _, at in ipairs({ 10, 70, 130, 190, 250 }) do T = at; R.exp_msg(400, 809, 'test') end
+  T = 310
+  eq(R.value('ep'), 2000, 'five kills of 400 EP')
+  eq(R.rows('ep')[1].rolling, 24000, 'rolling: 2000 over the oldest age 300 s = 24000/hr')
+  eq(R.rows('ep')[1].per_hour, math.floor(2000 / 310 * 3600), 'per hour is still the whole-session average')
+  T = 1000; eq(R.rows('ep')[1].rolling, 0, 'gains older than 10 minutes drop out')
+  R.exp_msg(400, 809, 'test'); T = 1020; eq(R.rows('ep')[1].rolling, 0, 'oldest gain is 20 s old: under the 29 s floor, so 0')
+  T = 1060; eq(R.rows('ep')[1].rolling, 24000, '400 over 60 s = 24000/hr')
+  -- stop: time and counting stand still
+  local e0 = R.elapsed(); R.stop(); eq(R.is_stopped(), true, 'stopped')
+  T = T + 500; eq(R.elapsed(), e0, 'elapsed does not move while stopped'); eq(R.rows('ep')[1].rolling, 24000, 'rolling holds still while stopped')
+  eq(R.exp_msg(999, 809, 'test'), nil, 'points are not counted while stopped'); eq(R.value('ep'), 2400, 'ep unchanged while stopped')
+  R.snapshot({ Cruor = 100 }, 0x113); R.snapshot({ Cruor = 150 }, 0x113)
+  eq(R.rows('cruor')[1].value, 0, 'currency change while stopped is not a gain'); eq(R.rows('cruor')[1].net, 0, 'and not in the net either')
+  R.reset(); eq(R.is_stopped(), true, 'a reset keeps the timer stopped')
+  R.start(); eq(R.is_stopped(), false, 'started'); R.snapshot({ Cruor = 200 }, 0x113)
+  eq(R.rows('cruor')[1].value, 50, 'counted again after start'); eq(R.rows('cruor')[1].net, 50, 'net counts only what happened while running')
+  T = T + 100; eq(math.floor(R.elapsed()), 100, 'elapsed runs again from the reset')
+  local w = R.csv('./data/export/rewards_roll.csv', 't'); local f = io.open('./data/export/rewards_roll.csv'); local body = f:read('*a'); f:close(); os.remove('./data/export/rewards_roll.csv')
+  eq(body:find('item,gained,spent,net,per_hour,start,now,rolling', 1, true) ~= nil, true, 'csv has the rolling column')
+  os.clock = real_clock
+end
+
 if fails > 0 then print('FAILS: ' .. fails) os.exit(1) else print('REWARDS OK') end

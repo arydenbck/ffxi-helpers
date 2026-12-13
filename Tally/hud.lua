@@ -106,6 +106,7 @@ function hud.panel_rect()
     return frame:rect()
 end
 
+function hud.set_stopped(b) hud.stopped = b and true or false end
 function hud.contains(mx, my) return frame ~= nil and frame:contains(mx, my) end
 
 -- Move the panel and everything that belongs to it, all in the same call (so a drag never lags).
@@ -460,7 +461,7 @@ local function build(store, roster, now)
         local plain = rankw + 1 + 11 + 2 + #rest
         if plain > plain_w then plain_w = plain end
     end
-    local state = store.running(now) and '' or ((store.started() or next(store.players()) ~= nil) and ' (paused)' or ' (waiting)')
+    local state = hud.stopped and ' (stopped)' or store.running(now) and '' or ((store.started() or next(store.players()) ~= nil) and ' (paused)' or ' (waiting)')
     local head_left = string.format('%s%s  %s%s', lead, title, metrics.fmt_time(store.elapsed(now)), state)
     local head_right = (party_dps > 0) and (metrics.fmt_num(party_dps) .. '/s') or ''
     plain_w = math.max(plain_w, #head_left + 2 + #head_right, 30)

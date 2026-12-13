@@ -1,4 +1,4 @@
-# Tally (version 0.7.9)
+# Tally (version 0.8.3)
 
 > **BETA:** Tally is in beta and testing is ongoing. Values (especially Rewards: XP, CP, JP, MP, EP, Gil and currencies) may not be 100% accurate yet. Please report anything that looks wrong.
 
@@ -83,9 +83,12 @@ Your own job is read from the game. Other players' jobs come from the party-memb
 
 ## Rewards (`//tt rewards`)
 
-What your character gained since Tally loaded: **XP**, **LP** (limit points), **MP** (merit points), **CP** (capacity points), **JP** (job points) and **EP** (exemplar points), plus **Gil** and the game's currencies (Domain Points, Moogle Segments, Conquest Points for each nation, Valor, Assault Points (each area on its own, or "All assault areas"), Chocobucks (each nation on its own, or "All chocobucks"), Legion Points, Nyzul Tokens, Op Credits, Zeni, Scyld, Ballista, Sparks of Eminence, Imperial Standing and its accolades, Therion Ichor, Allied Notes, Cruor, Unity Accolades, Bayld, Obsidian Fragments, Mweya Plasm Corpuscles, Escha Silt and Beads, Potpourri, Gallimaufry, Hallmarks, Badges of Gallantry, Temenos and Apollyon Units). A separate window shows the **pinned** items (default XP, LP, MP, CP, JP, EP) with **Gained**, **Spent** and the rate **per hour**; pin or unpin items in the settings window, Rewards tab, or with `//tt rewards pin <item>`.
+What your character gained since Tally loaded: **XP**, **LP** (limit points), **MP** (merit points), **CP** (capacity points), **JP** (job points) and **EP** (exemplar points), plus **Gil** and the game's currencies (Domain Points, Moogle Segments, Conquest Points for each nation, Valor, Assault Points (each area on its own, or "All assault areas"), Chocobucks (each nation on its own, or "All chocobucks"), Legion Points, Nyzul Tokens, Op Credits, Zeni, Scyld, Ballista, Sparks of Eminence, Imperial Standing and its accolades, Therion Ichor, Allied Notes, Cruor, Unity Accolades, Bayld, Obsidian Fragments, Mweya Plasm Corpuscles, Escha Silt and Beads, Potpourri, Gallimaufry, Hallmarks, Badges of Gallantry, Temenos and Apollyon Units). A separate window shows the **pinned** items (default XP, LP, MP, CP, JP, EP) with **Gained**, **Spent**, **Rolling** and **/hour**; pin or unpin items in the settings window, Rewards tab, or with `//tt rewards pin <item>`.
 
+- **On load:** the Rewards window opens by itself whenever Tally is loaded or reloaded (switch it off with **Open window on load** on the settings Rewards tab; `//tt rewards close` closes it for now).
 - **Window header:** gear icon, then `Tally - Rewards`. Click the gear to open the settings window on its Rewards tab. The panel header reads `Tally` and the settings window `Tally - Settings`, each with the gear on the left (`//tt icon text` swaps the picture for a `*`).
+- **Rolling:** the rate over your last 10 minutes of gains, worked out the way PointWatch does it: the gains of the last 10 minutes added up, divided by the age of the oldest of them (never less than 29 seconds; it reads 0 while the oldest gain is under 29 seconds old), times 3600, rounded down. It follows your current pace, so time spent idle drops out after 10 minutes. **/hour** is the whole-session average (total gained over the active time), so the two differ. Merit and job points use the limit and capacity point rates, divided by 10,000 and 30,000.
+- **Stop / start:** `//tt stop` and `//tt start` (`//tt pause` toggles), the **[Stop]**/**[Start]** button in the Rewards window title bar (between the title and the X), or the **Timers** block on the settings Columns tab. While stopped, both timers (the fight clock and the rewards clock) stand still and nothing is recorded or counted, for combat or rewards; nothing is cleared, and what happened while stopped never shows up as a gain later. **Changing zone stops them automatically**, and they start again by themselves at the first sign of combat (you act against an enemy, or an enemy acts on you). A stop you made yourself with `//tt stop` or the button stays until you start it. Nothing is ever cleared by zoning, stopping or starting: the data goes only when you reload the addon or reset it (`//tt reset`, `//tt rewards reset`). The panel header shows `(stopped)` and the Rewards window shows `STOPPED`. A reset leaves them stopped.
 - **Session:** starts when Tally loads. `//tt rewards reset` clears only the rewards; `//tt reset` clears the rewards and the combat data together.
 - **Gained and spent are kept apart.** Every time a currency (or Gil) is read, a rise counts as gained and a fall as spent, so buying something with silt does not hide what you earned. The window, the report and the csv show gained, spent and net. If you gain and spend between two reads, only the difference is seen.
 - **XP, LP, CP, EP** are counted from the game's own action messages (packets 0x029 and 0x02D, the way the PointWatch addon reads them), for your character only.
@@ -109,6 +112,7 @@ For checking exactly what the game sent, for example whether an added effect was
 - Drag-to-reorder in the settings window: this build uses the `[^]` `[v]` arrows.
 
 - Weapon skill accuracy (hits landed vs tried, per player and per skill).
+- AE%: the share of a player's damage that comes from additional effects (AE damage as a percentage of their total).
 - Job or role filtering for report templates.
 - Party totals in posted reports, a party-chat trigger phrase, an automatic report when the clock pauses.
 

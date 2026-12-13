@@ -179,15 +179,15 @@ local acc = find_line('Accuracy')
 eq(acc ~= nil, true, 'Accuracy chip is in the window')
 local function green_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 80 and o.g == 170 and o.b == 90 and o.shown then n = n + 1 end end return n end
 local function grey_chips() local n = 0; for _, o in ipairs(imgs) do if o.r == 60 and o.g == 64 and o.b == 76 and o.shown then n = n + 1 end end return n end
-eq(green_chips(), 1, 'only the Columns tab is green to start with'); eq(grey_chips(), #ui.CHIPS + 3, 'every group chip, Group by party and the Report and Rewards tabs are grey blocks')
+eq(green_chips(), 2, 'only the Columns tab and the Timers chip are green to start with'); eq(grey_chips(), #ui.CHIPS + 3, 'every group chip, Group by party and the Report and Rewards tabs are grey blocks')
 local ccx, ccy = cell(acc, 3); local chip; for _, o in ipairs(imgs) do if o.r == 60 and o.shown and ccx >= o.x and ccx <= o.x + o.w and ccy >= o.y and ccy <= o.y + o.h then chip = o end end
 eq(chip ~= nil, true, 'a block sits behind the Accuracy label')
 eq(click(acc, 3), true, 'chip click consumed')
 for _, k in ipairs(metrics.groups.accuracy) do eq(s.cols[k], true, 'accuracy column on: ' .. k) end
-eq(green_chips(), 2, 'the Accuracy block is green now'); eq(chip.r, 80, 'it is the same block that changed colour')
+eq(green_chips(), 3, 'the Accuracy block is green now'); eq(chip.r, 80, 'it is the same block that changed colour')
 hud.update(store, roster, 103)
 eq(plain(lines_of(panel.text)[2]):find('Main%%') ~= nil, true, 'row labels now include Main%')
-eq(click(acc, 3), true, 'click again'); eq(s.cols.acc_main, false, 'group switched back off'); eq(green_chips(), 1, 'block grey again')
+eq(click(acc, 3), true, 'click again'); eq(s.cols.acc_main, false, 'group switched back off'); eq(green_chips(), 2, 'block grey again')
 eq(click(acc, 16), true, 'second chip on the line (Multi)'); eq(s.cols.m_da, true, 'Multi columns on'); click(acc, 16)
 -- the blocks move with the window
 local bx0 = chip.x; local wx0 = win:pos(); local cx0, cy0 = cell(acc, 3); ui.click(cx0 + 0, cy0); ui.click(cx0, cy0)   -- toggle twice: back to grey
@@ -198,7 +198,7 @@ eq(click(pg, 17), true, '[>] click'); eq(plain(lines_of(win.text)[pg]):find('2/'
 eq(click(pg, 9), true, '[<] click'); eq(plain(lines_of(win.text)[pg]):find('1/') ~= nil, true, 'back on page 1')
 -- Group by party chip toggles the setting and turns green
 s.group = false; local gl = find_line('Group by party'); eq(gl ~= nil, true, 'Group by party line is in the window')
-eq(click(gl, 4), true, 'group chip click'); eq(s.group, true, 'grouping on'); eq(green_chips(), 2, 'its block is green'); click(gl, 4); eq(s.group, false, 'grouping off again')
+eq(click(gl, 4), true, 'group chip click'); eq(s.group, true, 'grouping on'); eq(green_chips(), 3, 'its block is green'); click(gl, 4); eq(s.group, false, 'grouping off again')
 -- save / reset still work
 local sv = find_line('[Save]'); eq(click(sv, 2), true, 'save click'); eq(saved, 1, 'save hook called')
 s.cols = { ttws = true }; eq(click(sv, 9), true, 'reset click'); eq(next(s.cols), nil, 'reset clears every extra column')

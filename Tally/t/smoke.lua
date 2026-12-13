@@ -69,8 +69,10 @@ assert(H(3, px + 40, py + 40, 0, false) == true and H(4, 5, 5, 0, false) == true
 assert(H(7, px + 40, py + 40, 1, false) == true, 'wheel over panel swallowed'); assert(H(7, 5, 5, 1, false) == nil, 'wheel elsewhere not')
 -- the gear opens the settings window
 assert(H(1, px + 4 + 4, py + 4 + 4, 0, false) == true, 'gear click swallowed'); H(2, px + 8, py + 8, 0, false)
-tick(); tick(); assert(boxes[3] and boxes[3].shown and boxes[3].text:find('Tally %- Settings'), 'settings window open')
-H(1, px + 8, py + 8, 0, false); H(2, px + 8, py + 8, 0, false); tick(); assert(boxes[3].shown == false, 'gear again closes it')
+local function settings_box() for i = 1, #boxes do if boxes[i].text:find('Tally %- Settings') then return boxes[i] end end end
+tick(); tick(); assert(settings_box() and settings_box().shown, 'settings window open')
+assert(require('rewards_ui').is_open(), 'the Rewards window opens by itself when Tally loads')
+H(1, px + 8, py + 8, 0, false); H(2, px + 8, py + 8, 0, false); tick(); assert(settings_box().shown == false, 'gear again closes it')
 
 -- char update 0x0DF gives a job for an ally whose job is unknown, and is ignored for strangers
 handlers['incoming chunk'](0x0DF, { ID = 99999, ['Main job'] = 'MNK', ['Sub job'] = 'WAR' }); assert(require('roster').job_of(99999) == nil, '0x0DF for a stranger is ignored')
@@ -149,6 +151,32 @@ assert(panel.text:find('90') and panel.text:find('paused'), 'import restores dat
 cmd('import', '../bad'); cmd('import', 'nope'); cmd('export', 'x')
 os.remove('./data/export/smoketest.csv')
 
+-- ---- stop / start; a zone change stops both timers ----
+do
+  local R = require('rewards'); local ru = require('rewards_ui')
+  local function swing() handlers['action']({ actor_id = 1, category = 1, targets = { { id = 100, actions = { { message = 1, param = 50, animation = 0 } } } } }) end
+  R.wipe(); cmd('rewards', 'open'); tick(); tick()
+  swing(); tick(); local before = require('store').players()[1] and require('store').players()[1].total or 0
+  handlers['incoming chunk'](0x02D, { ['Param 1'] = 50, Message = 809 })
+  assert(handlers['zone change'], 'zone change handler registered')
+  handlers['zone change'](); tick(); tick()
+  assert(R.is_stopped(), 'zone change stops the rewards timer'); assert(plain(panel.text):find('%(stopped%)'), 'panel says stopped: ' .. plain(panel.text))
+  assert((require('store').players()[1].total or 0) == before and R.value('ep') == 50, 'a zone change keeps all the data')
+  handlers['incoming chunk'](0x02D, { ['Param 1'] = 100, Message = 809 }); assert(R.value('ep') == 50, 'rewards are not counted while stopped')
+  handlers['action']({ actor_id = 1, category = 8, targets = { { id = 100, actions = { { message = 327, param = 1, animation = 0 } } } } }); assert(R.is_stopped(), 'a cast start is not combat')
+  local win; for i = 1, #boxes do if boxes[i].shown and boxes[i].text:find('Gained', 1, true) and boxes[i].text:find('Rolling', 1, true) then win = boxes[i] end end
+  assert(win, 'rewards window has the Rolling column'); local pt = plain(win.text); assert(pt:find('STOPPED') and pt:find('%[Start%]'), 'rewards window shows STOPPED and [Start]: ' .. pt)
+  assert(ru.hit(win.x + CW * (2 + 29), win.y + LH * 0.5) == 'run', 'the Start/Stop button is on the title line, in the middle'); assert(not pt:find('%[Refresh%] %[Reset%] %[St'), 'and no longer on the button line')
+  assert(ru.hit(win.x + CW * (2 + 47 + 1), win.y + LH * 0.5) == 'close', '[X] is still at the right')
+  swing(); tick(); tick(); assert(not R.is_stopped(), 'the first fight after a zone change starts everything again'); assert(not plain(panel.text):find('%(stopped%)'), 'panel no longer says stopped')
+  local again = require('store').players()[1] and require('store').players()[1].total or 0
+  assert(again > before, 'the combat action that started it was recorded: ' .. again .. ' vs ' .. before)
+  handlers['incoming chunk'](0x02D, { ['Param 1'] = 100, Message = 809 }); assert(R.value('ep') == 150, 'rewards count again after combat started, on top of what was there')
+  cmd('stop'); assert(R.is_stopped(), '//tt stop'); swing(); tick(); assert(R.is_stopped(), 'a manual stop stays stopped through combat')
+  cmd('start'); assert(not R.is_stopped(), '//tt start resumes'); cmd('stop'); cmd('pause'); assert(not R.is_stopped(), '//tt pause toggles back')
+  cmd('rewards', 'close')
+end
+
 -- ---- //tt hits: raw action log ----
 do
   os.remove('./data/tally_hits.log')
@@ -188,7 +216,7 @@ do
   cmd('rewards', 'pin', 'gil')
   cmd('rewards'); assert(ru.is_open(), 'window opens'); tick()
   local win
-  for i = n0 + 1, #boxes do if boxes[i].text:find('Rewards', 1, true) and boxes[i].text:find('Gained', 1, true) then win = boxes[i] end end
+  for i = 1, #boxes do if boxes[i].shown and boxes[i].text:find('Rewards', 1, true) and boxes[i].text:find('Gained', 1, true) then win = boxes[i] end end
   assert(win, 'rewards window text exists')
   local pt = plain(win.text)
   assert(pt:find('Experience') and pt:find('%+1,500') and pt:find('Cruor') and pt:find('%+30') and pt:find('Gil') and pt:find('Limit points') and pt:find('Merit points'), 'window shows gains: ' .. pt)

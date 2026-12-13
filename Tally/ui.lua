@@ -133,6 +133,7 @@ function ui.layout(s, pg, mode)
         add('')
         add(fit('Auto-read currencies', 21) .. (rs.auto and '[x]' or '[ ]'), { { 0, 24, 'rauto' } })
         add(fit('Probe log', 21) .. (rs.probe and '[x]' or '[ ]'), { { 0, 24, 'rprobe' } })
+        add(fit('Open window on load', 21) .. (rs.onload ~= false and '[x]' or '[ ]'), { { 0, 24, 'ronload' } })
         add('')
         local ln = add(fit('Pinned items', 14) .. fit(string.format('[<] %d/%d [>]', rpage, pgs), 12), { { 14, 16, 'rprev' }, { 22, 24, 'rnext' } })
         decor[#decor + 1] = { ln, 0, 13, 'label' }
@@ -152,6 +153,10 @@ function ui.layout(s, pg, mode)
         label('commands')
         return out, zs, pg, decor
     end
+    local halted = hooks and hooks.stopped and hooks.stopped() or false
+    add(halted and ' Timers: STOPPED  ' or ' Timers: running  ', { { 0, 17, 'run' } })
+    decor[#decor + 1] = { #out, 0, 17, 'chip', not halted }
+    add('')
     add(' Group by party   ', { { 0, 17, 'party' } })
     decor[#decor + 1] = { #out, 0, 17, 'chip', s.group and true or false }
     add('')
@@ -370,6 +375,7 @@ local function do_action(action, key)
         redraw(); return
     end
     if action == 'rchan' then settings.report.channel = key; redraw(); return end
+    if action == 'run' then if hooks.run then hooks.run() end redraw(); return end
     if action == 'ptop' then
         local n = (settings.top or 8) + (key == '+' and 1 or -1)
         settings.top = math.max(1, math.min(24, n)); changed(); return
@@ -394,6 +400,7 @@ local function do_action(action, key)
         if hooks.rewards_changed then hooks.rewards_changed() end
         redraw(); return
     end
+    if action == 'ronload' then settings.rewards.onload = (settings.rewards.onload == false); redraw(); return end
     if action == 'rauto' then settings.rewards.auto = not settings.rewards.auto; redraw(); return end
     if action == 'rprobe' then settings.rewards.probe = not settings.rewards.probe; if hooks.rewards_probe then hooks.rewards_probe() end redraw(); return end
     if action == 'ropen' then if hooks.rewards_open then hooks.rewards_open() end return end

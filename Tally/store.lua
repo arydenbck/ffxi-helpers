@@ -192,6 +192,16 @@ function store.touch(now)
     dirty = true
 end
 
+-- Freeze the clock now (zone change, //tt stop). The next action starts a new segment, so elapsed time resumes from here.
+function store.stop(now)
+    if clock.active then
+        local to = (now - clock.last <= store.gap) and now or clock.last
+        clock.acc = clock.acc + (to - clock.seg)
+        clock.active = false
+    end
+    dirty = true
+end
+
 function store.running(now)
     return clock.active and now - clock.last <= store.gap
 end

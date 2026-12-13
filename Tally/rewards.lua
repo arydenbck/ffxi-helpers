@@ -117,13 +117,13 @@ local st
 local timeline, sink = {}, nil          -- recent events (for //tt rewards probe), and a function that also writes them to a file
 local self_name, self_id, self_job, self_nation
 local NATIONS = { [0] = "san d'oria", [1] = 'bastok', [2] = 'windurst' }      -- windower.ffxi.get_player().nation
-local clock = os.clock
+local function clock() return os.clock() end      -- looked up each time, so the tests can move time
 
 local function norm(s) return (tostring(s):lower():gsub('[^%w]+', ' '):gsub('^%s+', ''):gsub('%s+$', '')) end
 rewards.norm = norm
 
 local function new_state()
-    return { core = { xp = 0, lp = 0, cp = 0, ep = 0 }, counts = {}, since = os.time(), t0 = clock(),
+    return { core = { xp = 0, lp = 0, cp = 0, ep = 0 }, counts = {}, since = os.time(), acc = 0, seg = clock(), reg = {},
              base = {}, now = {}, gain = {}, spent = {}, names = {}, def_of = {}, order = {}, snapshots = 0, last_snapshot = nil,
              unmatched = {}, labels = {}, merit = { base = nil, now = nil, gain = 0, max = 75 }, seen_labels = {}, lpv = { base = nil, now = nil },
              jobpts = {}, jp_gain = 0, capv = {}, cp_base = nil }
@@ -158,6 +158,7 @@ function rewards.reset()
     for k, v in pairs(old.jobpts) do st.jobpts[k] = v end
     for k, v in pairs(old.capv) do st.capv[k] = v end
     st.cp_base, st.cp_cur = old.cp_cur, old.cp_cur
+    if old.seg == nil then st.seg = nil end          -- a stopped timer stays stopped through a reset
     note('reset', 'session cleared')
 end
 
@@ -165,7 +166,46 @@ end
 function rewards.wipe() st = new_state() end
 
 function rewards.since() return st.since end
-function rewards.elapsed() return clock() - st.t0 end
+-- Active time: the clock runs between start and stop; stopped time is not counted (zone changes stop it).
+function rewards.elapsed() return st.acc + (st.seg and (clock() - st.seg) or 0) end
+function rewards.is_stopped() return st.seg == nil end
+function rewards.stop()
+    if st.seg then st.acc = st.acc + (clock() - st.seg); st.seg = nil; note('stop', 'timer stopped; nothing is counted until it is started') end
+end
+function rewards.start()
+    if not st.seg then st.seg = clock(); note('start', 'timer started') end
+end
+
+-- Rolling rate, PointWatch's way: only the last 10 minutes of gains are kept; the rate is their total over the age of the
+-- oldest one (never less than 29 seconds; 0 while the oldest is that young), per hour, rounded down. It runs on active
+-- time, so it holds still while the timer is stopped.
+local ROLL_WINDOW, ROLL_FLOOR = 600, 29
+local function roll_add(key, amount)
+    local list = st.reg[key]
+    if not list then list = {}; st.reg[key] = list end
+    list[#list + 1] = { rewards.elapsed(), amount }
+end
+local function roll_rate(key)
+    local list = st.reg[key]
+    if not list then return 0 end
+    local now_t, total, oldest, kept = rewards.elapsed(), 0, 0, {}
+    for _, e in ipairs(list) do
+        local age = now_t - e[1]
+        if age <= ROLL_WINDOW then
+            kept[#kept + 1] = e; total = total + e[2]
+            if age > oldest then oldest = age end
+        end
+    end
+    st.reg[key] = kept
+    if oldest <= ROLL_FLOOR then return 0 end
+    return math.floor(total / oldest * 3600)
+end
+-- merit and job points are not gained one at a time, so their rolling rate comes from the limit and capacity points
+function rewards.rolling(key)
+    if key == 'mp' then return math.floor(roll_rate('lp') / rewards.LP_PER_MP) end
+    if key == 'jp' then return math.floor(roll_rate('cp') / rewards.CP_PER_JP) end
+    return roll_rate(key)
+end
 function rewards.has_snapshot() return st.snapshots > 0 end
 function rewards.snapshots() return st.snapshots end
 function rewards.last_snapshot() return st.last_snapshot end
@@ -185,7 +225,13 @@ local function observe(defkey, label, v, multi)
     if first then st.order[#st.order + 1] = key; st.base[key] = v; st.gain[key] = 0; st.spent[key] = 0 end
     if not first and st.now[key] ~= v then
         diff = v - st.now[key]
-        if diff > 0 then st.gain[key] = st.gain[key] + diff else st.spent[key] = st.spent[key] - diff end
+        if st.seg == nil then                      -- stopped: the change is not counted, the net stays where it was
+            st.base[key] = st.base[key] + diff
+            note('stopped', string.format('%s %+d not counted', st.names[key], diff))
+            st.now[key] = v
+            return false
+        end
+        if diff > 0 then st.gain[key] = st.gain[key] + diff; roll_add(key, diff) else st.spent[key] = st.spent[key] - diff end
         note('currency', string.format('%s %s -> %s (%+d)', st.names[key], tostring(st.now[key]), v, diff))
     end
     st.now[key] = v
@@ -259,7 +305,14 @@ end
 function rewards.exp_msg(amount, message, how)
     local key = rewards.MESSAGES[message]
     if not key or type(amount) ~= 'number' or amount <= 0 then return nil end
+    if st.seg == nil then                          -- stopped: not counted, but the start point moves so merit / job point rollover stays right
+        if key == 'lp' and st.lpv.base then st.lpv.base = st.lpv.base + amount end
+        if key == 'cp' and st.cp_base then st.cp_base = st.cp_base + amount end
+        note('stopped', string.format('+%d %s not counted', amount, key))
+        return nil
+    end
     st.core[key] = st.core[key] + amount
+    roll_add(key, amount)
     -- keep the running position toward the next merit / job point, so a later reset starts from the right place
     if key == 'lp' and st.lpv.now then st.lpv.now = (st.lpv.now + amount) % rewards.LP_PER_MP end
     if key == 'cp' and st.cp_cur then st.cp_cur = (st.cp_cur + amount) % rewards.CP_PER_JP end
@@ -290,11 +343,11 @@ function rewards.points_packet(fields)
         elseif n == 'max merit points' or n == 'maximum merit points' then st.merit.max = v
         elseif n == 'merit points' then
             if st.merit.base == nil then st.merit.base = v
-            elseif v > st.merit.now then st.merit.gain = st.merit.gain + (v - st.merit.now) end
+            elseif v > st.merit.now and st.seg then st.merit.gain = st.merit.gain + (v - st.merit.now) end
             st.merit.now = v; seen[#seen + 1] = 'merits=' .. v
         elseif n:find('job points', 1, true) and not n:find('max', 1, true) and not n:find('spent', 1, true) then
             local old = st.jobpts[n]
-            if old and v > old then st.jp_gain = st.jp_gain + (v - old) end
+            if old and v > old and st.seg then st.jp_gain = st.jp_gain + (v - old) end
             st.jobpts[n] = v
             if v > 0 then seen[#seen + 1] = n .. '=' .. v end
         elseif n:find('capacity points', 1, true) then
@@ -439,7 +492,7 @@ function rewards.rows(pins)
         local d = by_key[k]
         if d[3] == 'core' then
             local v = rewards.value(k)
-            add({ key = k, label = d[2], value = v, spent = 0, net = v, known = true })
+            add({ key = k, label = d[2], value = v, spent = 0, net = v, known = true, rolling = rewards.rolling(k) })
             return
         end
         local any = false
@@ -449,7 +502,7 @@ function rewards.rows(pins)
             if st.def_of[key] == k and mine then
                 any = true
                 add({ key = key, label = st.names[key], value = st.gain[key], spent = st.spent[key], net = st.now[key] - st.base[key],
-                      start = st.base[key], now = st.now[key], known = true, currency = true })
+                      start = st.base[key], now = st.now[key], known = true, currency = true, rolling = roll_rate(key) })
             end
         end
         if not any then add({ key = k, label = d[2], known = false, currency = true }) end
@@ -508,12 +561,12 @@ function rewards.chat_lines(pins, title, max_len)
     return lines
 end
 
--- csv: item,gained,spent,net,per_hour,start,now  (every tracked item, not only the pinned ones)
+-- csv: item,gained,spent,net,per_hour,start,now,rolling  (every tracked item, not only the pinned ones)
 function rewards.csv(path, version)
     local f, err = io.open(path, 'w')
     if not f then return nil, err end
     f:write(string.format('# Tally %s rewards, %s, elapsed %d s\n', tostring(version or ''), os.date('%Y-%m-%d %H:%M:%S'), math.floor(rewards.elapsed())))
-    f:write('item,gained,spent,net,per_hour,start,now\n')
+    f:write('item,gained,spent,net,per_hour,start,now,rolling\n')
     local n = 0
     local all = {}
     for _, d in ipairs(rewards.all()) do all[#all + 1] = d[1] end
@@ -521,8 +574,8 @@ function rewards.csv(path, version)
         if r.known then
             n = n + 1
             local nm = r.label:find('[,"]') and ('"' .. r.label:gsub('"', '""') .. '"') or r.label
-            f:write(string.format('%s,%d,%d,%d,%d,%s,%s\n', nm, r.value or 0, r.spent or 0, r.net or 0, r.per_hour or 0,
-                r.start and tostring(r.start) or '', r.now and tostring(r.now) or ''))
+            f:write(string.format('%s,%d,%d,%d,%d,%s,%s,%d\n', nm, r.value or 0, r.spent or 0, r.net or 0, r.per_hour or 0,
+                r.start and tostring(r.start) or '', r.now and tostring(r.now) or '', r.rolling or 0))
         end
     end
     f:close()
