@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.9.2'
+_addon.version  = '0.9.3'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser for you, party, alliance, pets and trusts, with the "Compact" UI (bar rows, hover tooltip,
@@ -74,6 +74,28 @@ if not settings.size_v3 then
         if others then windower.add_to_chat(207, '[Tally] text size set to 12 for this character. To make 12 the global default for every character, run //tt size 12 all') end
     end
 end
+-- Minimized or expanded (main panel, Rewards, Abilities) is the same on every character. Windower keeps settings per
+-- character, so these three flags live in their own small file that all characters read: data/ui_state.txt.
+local UI_STATE = windower.addon_path .. 'data/ui_state.txt'
+local function ui_state_read()
+    local f = io.open(UI_STATE, 'r')
+    if not f then return false end
+    local got = {}
+    for line in f:lines() do local k, v = line:match('^(%a+)=(%d)'); if k then got[k] = (v == '1') end end
+    f:close()
+    if got.panel ~= nil then settings.collapsed = got.panel end
+    if got.rewards ~= nil then settings.rewards.collapsed = got.rewards end
+    if got.abilities ~= nil then settings.abilities.collapsed = got.abilities end
+    return true
+end
+local function ui_state_write()
+    windower.create_dir(windower.addon_path .. 'data')
+    local f = io.open(UI_STATE, 'w')
+    if not f then return end
+    f:write(string.format('panel=%d\nrewards=%d\nabilities=%d\n', settings.collapsed and 1 or 0, settings.rewards.collapsed and 1 or 0, settings.abilities.collapsed and 1 or 0))
+    f:close()
+end
+if not ui_state_read() then ui_state_write() end        -- first run with this file: start from this character's saved flags
 store.gap = settings.gap
 roster.load_jobs(settings.jobs)
 hud.init(settings, function() end)
@@ -353,14 +375,14 @@ local function rewards_refresh()
     return 'wait a second, then try again'
 end
 abilities_ui.init(settings, {
-    persist = function() config.save(settings) end,
+    persist = function() config.save(settings); ui_state_write() end,
     settings = function() ui.show_tab('cols') end,
     panel_rect = hud.panel_rect,
     screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
     screen_width = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_x_res end,
 })
 rewards_ui.init(settings, {
-    persist = function() config.save(settings) end,
+    persist = function() config.save(settings); ui_state_write() end,
     run = function() set_stopped(not paused); return paused and 'stopped' or 'started' end,
     settings = function() ui.show_tab('rewards') end,
     panel_rect = hud.panel_rect,
@@ -498,7 +520,19 @@ windower.register_event('zone change', function()
     reload_roster()
     if settings.rewards.auto then rewards.trigger(os.clock(), 'zone change') end
 end)
-windower.register_event('login', reload_roster)
+-- Another character logged in: take the shared minimized/expanded flags back (Windower swaps in that character's own
+-- settings, so apply once now and once more after it has finished).
+local function apply_ui_state()
+    ui_state_read()
+    hud.set_collapsed(settings.collapsed and true or false); store.mark_dirty()
+    rewards_ui.set_collapsed(settings.rewards.collapsed and true or false)
+    abilities_ui.set_collapsed(settings.abilities.collapsed and true or false)
+end
+windower.register_event('login', function()
+    reload_roster()
+    apply_ui_state()
+    if coroutine.schedule then coroutine.schedule(apply_ui_state, 3) end
+end)
 windower.register_event('logout', function() hud.self_id = nil end)
 windower.register_event('load', function()
     reload_roster()
@@ -524,7 +558,7 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
     if mtype == 1 then                                      -- left button pressed
         if blocked then return end
         if hud.icon_hit(x, y) then ui.toggle(); swallow[1] = true; return true end
-        if hud.min_hit(x, y) then hud.set_collapsed(); store.mark_dirty(); config.save(settings); swallow[1] = true; return true end
+        if hud.min_hit(x, y) then hud.set_collapsed(); store.mark_dirty(); config.save(settings); ui_state_write(); swallow[1] = true; return true end
         if hud.close_hit(x, y) then hud.hide(); windower.add_to_chat(207, '[Tally] panel hidden (//tt show or the Panel block in the settings window brings it back)'); swallow[1] = true; return true end
         if ui.is_open() and ui.click(x, y) then swallow[1] = true; return true end
         if rewards_ui.is_open() and rewards_ui.click(x, y) then swallow[1] = true; return true end
@@ -922,7 +956,7 @@ windower.register_event('addon command', function(cmd, ...)
         local want = (cmd == 'min' or cmd == 'minimize' or cmd == 'collapse') and true or ((cmd == 'max' or cmd == 'maximize' or cmd == 'expand') and false or nil)
         local v = args[1] and args[1]:lower()
         if cmd == 'min' and (v == 'off' or v == 'no') then want = false end
-        hud.set_collapsed(want); store.mark_dirty(); config.save(settings)
+        hud.set_collapsed(want); store.mark_dirty(); config.save(settings); ui_state_write()
         say(hud.collapsed() and 'panel minimized to its title bar ([+] or //tt max brings it back)' or 'panel expanded')
     elseif cmd == 'show' then hud.show(); store.mark_dirty(); hud.force()
     elseif cmd == 'hide' then hud.hide()

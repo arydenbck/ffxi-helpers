@@ -344,4 +344,20 @@ do
   cmd('rewards', 'max'); assert(not ru.collapsed(), 'rewards expanded'); tick()
   assert(win(), 'expanded rewards window shows the list again')
 end
+-- ---- minimized state is shared by every character (data/ui_state.txt) ----
+do
+  local ru, au = require('rewards_ui'), require('abilities_ui')
+  local function state() local f = io.open('./data/ui_state.txt'); local b = f and f:read('*a') or ''; if f then f:close() end; return b end
+  cmd('rewards', 'min'); cmd('abilities', 'min'); cmd('min')
+  assert(state():find('panel=1') and state():find('rewards=1') and state():find('abilities=1'), 'minimized flags written to the shared file: ' .. state())
+  -- another character logs in: its own settings say "expanded", the shared file wins
+  cmd('max'); cmd('rewards', 'max'); cmd('abilities', 'max')
+  local f = io.open('./data/ui_state.txt', 'w'); f:write('panel=1\nrewards=1\nabilities=0\n'); f:close()
+  handlers['login'](); tick()
+  assert(require('hud').collapsed(), 'login applies the main panel flag')
+  assert(ru.collapsed() and not au.collapsed(), 'login applies the shared flags: rewards minimized, abilities expanded')
+  local h = io.open('./data/ui_state.txt'); local hb = h:read('*a'); h:close()
+  assert(hb:find('panel=1') and hb:find('rewards=1') and hb:find('abilities=0'), 'file unchanged by the login: ' .. hb)
+  cmd('max'); cmd('rewards', 'max'); os.remove('./data/ui_state.txt')
+end
 print('SMOKE OK')

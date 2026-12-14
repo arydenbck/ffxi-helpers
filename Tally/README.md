@@ -1,4 +1,4 @@
-# Tally (version 0.9.2)
+# Tally (version 0.9.3)
 
 > ## ⬇️ Download
 > **[Download Tally.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/tally-latest/Tally.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load tally`.
@@ -118,7 +118,7 @@ If a report has nothing to post, Tally now says why in chat. After a zone change
 
 The `[-]` in the panel's header (just left of `[X]`) shrinks the panel to its title bar: the name, timer and party DPS stay, the rows and column labels are hidden, and the panel keeps its width. The button becomes `[+]`; click it to expand again. `//tt min` and `//tt max` do the same from the console. The state is saved, so the panel comes back minimized or expanded the way you left it. Nothing stops while it is minimized: the parse keeps running and the data is untouched.
 
-The Rewards and Abilities windows have the same `[-]` / `[+]` in their headers (left of `[X]`). Minimized, they show only their title bar (the Rewards window keeps its Start/Stop button). `//tt rewards min` / `max` and `//tt abilities min` / `max` do the same from the console, and each window remembers its state.
+The Rewards and Abilities windows have the same `[-]` / `[+]` in their headers (left of `[X]`). Minimized, they show only their title bar (the Rewards window keeps its Start/Stop button). `//tt rewards min` / `max` and `//tt abilities min` / `max` do the same from the console, and each window remembers its state. Minimized or expanded is the same on every character: it is kept in `data/ui_state.txt` (not in the per-character settings), so switching characters does not bring a minimized window back.
 
 ## Abilities window (`//tt abilities`)
 
