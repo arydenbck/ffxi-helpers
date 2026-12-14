@@ -32,9 +32,11 @@ function M.layout(s)
     local out, zs, cols = {}, {}, {}
     local function add(c, z, col) out[#out + 1] = framed(c); zs[#out] = z or {}; cols[#out] = col; return #out end
     local rs = s.rewards or {}
-    local btn = rewards.is_stopped() and '[Start]' or '[Stop]'          -- centred in the space between the title and [X]
-    local from = 16 + math.floor((47 - 16 - #btn) / 2)
-    add(fit(' Tally - Rewards', from) .. fit(btn, 47 - from) .. '[X]', { { 47, 49, 'close' }, { -2, -1, 'settings' }, { from, from + #btn - 1, 'run' } }, { 255, 255, 255 })
+    local btn = rewards.is_stopped() and '[Start]' or '[Stop]'          -- centred in the space between the title and [-]
+    local from = 16 + math.floor((43 - 16 - #btn) / 2)
+    local mini = rs.collapsed and true or false
+    add(fit(' Tally - Rewards', from) .. fit(btn, 43 - from) .. (mini and '[+]' or '[-]') .. ' [X]', { { 47, 49, 'close' }, { 43, 45, 'min' }, { -2, -1, 'settings' }, { from, from + #btn - 1, 'run' } }, { 255, 255, 255 })
+    if mini then return out, zs, cols end                            -- minimized: the title bar only
     add(string.format('since %s   %s%s', os.date('%H:%M', rewards.since()), metrics.fmt_time(rewards.elapsed()), rewards.is_stopped() and '   STOPPED' or ''), nil, rewards.is_stopped() and { 255, 190, 90 } or { 150, 165, 200 })
     add('')
     add(fit('Item', 15) .. rfit('Gained', 10) .. rfit('Spent', 8) .. rfit('Rolling', 9) .. rfit('/hour', 8), nil, { 150, 165, 200 })
@@ -65,6 +67,7 @@ end
 local function colour(l, c, line_no)
     if line_no == 1 then
         l = l:gsub('%[X%]', '\\cr\\cs(235,70,70)[X]\\cr', 1)
+        l = l:gsub('%[[%-%+]%]', '\\cr\\cs(120,190,255)%0\\cr\\cs(255,255,255)', 1)
         l = l:gsub('%[Start%]', '\\cr\\cs(80,220,80)[Start]\\cr\\cs(255,255,255)', 1)
         l = l:gsub('%[Stop%]', '\\cr\\cs(235,70,70)[Stop]\\cr\\cs(255,255,255)', 1)
         return '\\cs(255,255,255)' .. l
@@ -96,6 +99,15 @@ function M.contains(mx, my) return is_open and not pending and frame ~= nil and 
 function M.set_alpha(a) if frame then frame:set_alpha(a) end end
 function M.set_size(n) if frame then frame:set_size(n); redraw() end end
 function M.set_icon() if frame and is_open then redraw() end end
+-- Minimize to the title bar (true) or expand (false); nil toggles. Kept with the settings.
+function M.set_collapsed(b)
+    settings.rewards = settings.rewards or {}
+    if b == nil then b = not settings.rewards.collapsed end
+    settings.rewards.collapsed = b and true or false
+    if hooks and hooks.persist then hooks.persist() end
+    redraw()
+end
+function M.collapsed() return settings and settings.rewards and settings.rewards.collapsed and true or false end
 
 function M.open()
     if is_open then return end
@@ -189,6 +201,7 @@ function M.click(mx, my)
     if not is_open then return false end
     local action = M.hit(mx, my)
     if action == 'close' then M.close(); return true end
+    if action == 'min' then M.set_collapsed(); return true end
     if action then
         local fn = hooks[action]
         if fn then M.status = fn() or '' end

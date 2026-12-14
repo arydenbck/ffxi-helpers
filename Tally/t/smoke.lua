@@ -324,6 +324,24 @@ do
   local pt = plain(win.text)
   assert(pt:find('^%s*Tally %- Abilities'), 'abilities title')
   assert(pt:find('Zed') and pt:find('Savage Blade') and pt:find('1,000') and pt:find('3,000') and pt:find('2,000') and pt:find('Fire IV %(MB%)'), 'abilities rows: ' .. pt)
+  assert(pt:find('%[%-%] %[X%]'), 'abilities header has [-] [X]: ' .. pt)
+  cmd('abilities', 'min'); assert(au.collapsed(), 'abilities minimized'); tick()
+  cmd('abilities', 'max'); assert(not au.collapsed(), 'abilities expanded again')
   cmd('abilities', 'close'); assert(not au.is_open(), 'abilities window closes')
+end
+-- ---- rewards window minimize ----
+do
+  local ru = require('rewards_ui')
+  cmd('rewards', 'open'); tick()
+  local function win()
+    local w
+    for i = 1, #boxes do if boxes[i].shown and boxes[i].text:find('Rewards', 1, true) and boxes[i].text:find('Gained', 1, true) then w = boxes[i] end end
+    return w
+  end
+  local w = win(); assert(w and plain(w.text):find('%[%-%] %[X%]'), 'rewards header has [-] [X]')
+  cmd('rewards', 'min'); assert(ru.collapsed(), 'rewards minimized'); tick()
+  assert(not win(), 'minimized rewards window shows no item list')
+  cmd('rewards', 'max'); assert(not ru.collapsed(), 'rewards expanded'); tick()
+  assert(win(), 'expanded rewards window shows the list again')
 end
 print('SMOKE OK')

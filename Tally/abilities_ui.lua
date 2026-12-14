@@ -34,7 +34,9 @@ local function framed(c) return '  ' .. fit(c, CONTENT) .. '  ' end
 function M.layout(s)
     local out, zs, cols = {}, {}, {}
     local function add(c, z, col) out[#out + 1] = framed(c); zs[#out] = z or {}; cols[#out] = col; return #out end
-    add(fit(' Tally - Abilities', 47) .. '[X]', { { 47, 49, 'close' }, { -2, -1, 'settings' } }, { 255, 255, 255 })
+    local mini = s.abilities and s.abilities.collapsed and true or false
+    add(fit(' Tally - Abilities', 43) .. (mini and '[+]' or '[-]') .. ' [X]', { { 47, 49, 'close' }, { 43, 45, 'min' }, { -2, -1, 'settings' } }, { 255, 255, 255 })
+    if mini then return out, zs, cols end                            -- minimized: the title bar only
     add('Damage per use, not DPS', nil, { 150, 165, 200 })
     add('')
     add(fit('Ability', 20) .. rfit('Uses', 5) .. rfit('Low', 8) .. rfit('High', 8) .. rfit('Avg', 9), nil, { 150, 165, 200 })
@@ -62,6 +64,7 @@ end
 local function colour(l, c, line_no)
     if line_no == 1 then
         l = l:gsub('%[X%]', '\\cr\\cs(235,70,70)[X]\\cr', 1)
+        l = l:gsub('%[[%-%+]%]', '\\cr\\cs(120,190,255)%0\\cr\\cs(255,255,255)', 1)
         return '\\cs(255,255,255)' .. l
     end
     l = l:gsub('%[Refresh%]', '\\cs(120,190,255)[Refresh]\\cr', 1):gsub('%[<%]', '\\cs(120,190,255)[<]\\cr', 1):gsub('%[>%]', '\\cs(120,190,255)[>]\\cr', 1)
@@ -90,6 +93,15 @@ function M.contains(mx, my) return is_open and not pending and frame ~= nil and 
 function M.set_alpha(a) if frame then frame:set_alpha(a) end end
 function M.set_size(n) if frame then frame:set_size(n); redraw() end end
 function M.set_icon() if frame and is_open then redraw() end end
+-- Minimize to the title bar (true) or expand (false); nil toggles. Kept with the settings.
+function M.set_collapsed(b)
+    settings.abilities = settings.abilities or {}
+    if b == nil then b = not settings.abilities.collapsed end
+    settings.abilities.collapsed = b and true or false
+    if hooks and hooks.persist then hooks.persist() end
+    redraw()
+end
+function M.collapsed() return settings and settings.abilities and settings.abilities.collapsed and true or false end
 
 function M.open()
     if is_open then return end
@@ -182,6 +194,7 @@ function M.click(mx, my)
     if not is_open then return false end
     local action = M.hit(mx, my)
     if action == 'close' then M.close(); return true end
+    if action == 'min' then M.set_collapsed(); return true end
     if action == 'prev' then M.page = math.max(1, M.page - 1); redraw(); return true end
     if action == 'next' then M.page = M.page + 1; redraw(); return true end
     if action == 'refresh' then M.status = ''; redraw(); return true end

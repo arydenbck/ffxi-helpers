@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.9.1'
+_addon.version  = '0.9.2'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser for you, party, alliance, pets and trusts, with the "Compact" UI (bar rows, hover tooltip,
@@ -42,8 +42,8 @@ local defaults = {
     icon = 'image',       -- gear in the header: 'image' (icon.png) or 'text' (a * in the header; use if the image shows behind the panel)
     order = '',           -- comma-separated column keys in the order to show them (set from the settings window)
     gap = 5,
-    rewards = { pins = 'xp,lp,mp,cp,jp,ep', auto = false, probe = false, onload = true, x = -1, y = -1 },   -- //tt rewards: pinned list, automatic currency reads, probe log, window position
-    abilities = { x = -1, y = -1 },                                                                          -- //tt abilities: window position
+    rewards = { pins = 'xp,lp,mp,cp,jp,ep', auto = false, probe = false, onload = true, collapsed = false, x = -1, y = -1 },   -- //tt rewards: pinned list, automatic currency reads, probe log, window position
+    abilities = { collapsed = false, x = -1, y = -1 },                                                                          -- //tt abilities: window position
     debug = false,        -- new and untested: off until asked for
     hud = {
         pos = { x = 100, y = 200 },
@@ -353,12 +353,14 @@ local function rewards_refresh()
     return 'wait a second, then try again'
 end
 abilities_ui.init(settings, {
+    persist = function() config.save(settings) end,
     settings = function() ui.show_tab('cols') end,
     panel_rect = hud.panel_rect,
     screen_height = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_y_res end,
     screen_width = function() local s = windower.get_windower_settings and windower.get_windower_settings(); return s and s.ui_x_res end,
 })
 rewards_ui.init(settings, {
+    persist = function() config.save(settings) end,
     run = function() set_stopped(not paused); return paused and 'stopped' or 'started' end,
     settings = function() ui.show_tab('rewards') end,
     panel_rect = hud.panel_rect,
@@ -599,7 +601,7 @@ local function help()
     say('//tt cols on|off <names>   //tt pos <x> <y>   //tt show   //tt hide')
     say('//tt export [name] csv   //tt import <name>   (full-precision test data)')
     say('//tt rewards   gains this session (XP, CP, JP, MP, EP and currencies): //tt rewards help')
-    say('//tt abilities [open|close]   low / high / average damage per weapon skill and spell, by player')
+    say('//tt abilities [open|close|min|max]   low / high / average damage per weapon skill and spell, by player')
     say('//tt hits on|off|mark <note>|clear   raw action log for checking added effects and other hits')
     say('//tt stop / //tt start   stop or start both timers and all counting (data kept); a zone change stops them until combat starts')
     say('//tt reset [parse|rewards|all]   clear the combat data, the rewards, or both (default)   //tt pause (toggles stop/start)   //tt debug on|off')
@@ -872,6 +874,7 @@ windower.register_event('addon command', function(cmd, ...)
         if not sub or sub == 'open' or sub == 'toggle' or sub == 'show' then
             if sub == 'open' or sub == 'show' then rewards_ui.open() else rewards_ui.toggle() end
         elseif sub == 'close' or sub == 'hide' then rewards_ui.close()
+        elseif sub == 'min' or sub == 'minimize' or sub == 'max' or sub == 'maximize' then rewards_ui.set_collapsed(sub == 'min' or sub == 'minimize'); say('Rewards window %s', rewards_ui.collapsed() and 'minimized' or 'expanded')
         elseif sub == 'reset' then rewards.reset(); rewards_ui.refresh(); say('rewards cleared (combat data kept; //tt reset clears both)')
         elseif sub == 'refresh' then say('%s', rewards_refresh())
         elseif sub == 'report' then
@@ -913,7 +916,7 @@ windower.register_event('addon command', function(cmd, ...)
             say('pinned: %s', settings.rewards.pins ~= '' and settings.rewards.pins or '(none)')
             for _, l in ipairs(rewards.summary()) do say('%s', l) end
         else
-            say('//tt rewards [open|close|reset|refresh|report [channel]|save [name]|auto on|off|probe on|off|labels|pin <item>|unpin <item>|list]')
+            say('//tt rewards [open|close|min|max|reset|refresh|report [channel]|save [name]|auto on|off|probe on|off|labels|pin <item>|unpin <item>|list]')
         end
     elseif cmd == 'min' or cmd == 'minimize' or cmd == 'max' or cmd == 'maximize' or cmd == 'collapse' or cmd == 'expand' then
         local want = (cmd == 'min' or cmd == 'minimize' or cmd == 'collapse') and true or ((cmd == 'max' or cmd == 'maximize' or cmd == 'expand') and false or nil)
@@ -949,6 +952,7 @@ windower.register_event('addon command', function(cmd, ...)
         local sub = args[1] and args[1]:lower()
         if sub == 'open' or sub == 'show' then abilities_ui.open()
         elseif sub == 'close' or sub == 'hide' then abilities_ui.close()
+        elseif sub == 'min' or sub == 'minimize' or sub == 'max' or sub == 'maximize' then abilities_ui.set_collapsed(sub == 'min' or sub == 'minimize'); say('Abilities window %s', abilities_ui.collapsed() and 'minimized' or 'expanded')
         else abilities_ui.toggle() end
     elseif cmd == 'status' then
         local players = 0
