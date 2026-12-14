@@ -14,12 +14,11 @@ local tip_key, tip_row  -- which player's tooltip is showing
 local rowrecs = {}   -- per drawn row: { key, rec, color, share }
 local images_ok, images = pcall(require, 'images')
 local settings
-local self_line, line_count = nil, 0
+local line_count = 0
 local bar_sig = ''
 local last_draw = 0
 local last_text = nil
 hud.self_id = nil
-hud.planned = {}
 local on_move        -- called with the panel's new position whenever it moves (the settings window follows it)
 
 local function pad(s, w, left)
@@ -99,6 +98,15 @@ function hud.icon_hit(mx, my)
     return mx >= r.x and mx <= r.x + r.w and my >= r.y and my <= r.y + r.h
 end
 
+-- Is the point on the [-] / [+] in the header? (minimizes the panel to its title bar, or expands it again)
+function hud.min_hit(mx, my)
+    if not (settings and settings.visible and hud.min_col) then return false end
+    local tx, ty, lineh, charw = metrics_of_text()
+    if not tx then return false end
+    local x0 = tx + hud.min_col * charw
+    return mx >= x0 and mx <= x0 + 3 * charw and my >= ty and my <= ty + lineh
+end
+
 -- Is the point on the [X] at the right end of the header? (hides the panel)
 function hud.close_hit(mx, my)
     if not (settings and settings.visible and hud.close_col) then return false end
@@ -115,6 +123,14 @@ function hud.panel_rect()
     return frame:rect()
 end
 
+-- Minimize to the title bar (true) or expand (false); nil toggles.
+function hud.set_collapsed(b)
+    if not settings then return end
+    if b == nil then b = not settings.collapsed end
+    settings.collapsed = b and true or false
+    hud.hide_tip(); hud.force(); hud.redraw = true
+end
+function hud.collapsed() return settings and settings.collapsed and true or false end
 function hud.set_stopped(b) hud.stopped = b and true or false end
 function hud.contains(mx, my) return frame ~= nil and frame:contains(mx, my) end
 
@@ -215,7 +231,6 @@ function hud.update_bars()
     sig = table.concat(sig, ':')
     if sig == bar_sig then return end
     bar_sig = sig
-    local inner = fw - 2 * (frame.pad or 0) + 8           -- a little inside the panel edge
     for i, r in ipairs(rowrecs) do
         local b = bars[i]
         local w = math.max(2, math.floor((fw - 8) * r.share))
@@ -256,7 +271,7 @@ end
 function hud.row_at(mx, my)
     local tx, ty, lineh = metrics_of_text()
     if not tx or not (settings and settings.visible) or #rowrecs == 0 then return nil end
-    local fx, fy, fw, fh = frame:rect()
+    local fx, _, fw = frame:rect()
     if mx < fx or mx > fx + fw or my < ty then return nil end
     local line = math.floor((my - ty) / lineh) + 1
     for i, r in ipairs(rowrecs) do if r.line == line and r.rec then return i end end
@@ -316,8 +331,8 @@ end
 
 -- Put the tooltip under the panel, or above it when there is no room.
 function hud.place_tip()
-    local px, py, pw, ph = frame:rect()
-    local _, _, tw, th = tip:rect()
+    local px, py, _, ph = frame:rect()
+    local _, _, _, th = tip:rect()
     local x, y = px, py + ph + 8
     local sh = hud.screen_height and hud.screen_height()
     if sh and y + th > sh - 4 then y = math.max(4, py - th - 8) end     -- no room below: above the panel
@@ -473,13 +488,24 @@ local function build(store, roster, now)
     local state = hud.stopped and ' (stopped)' or store.running(now) and '' or ((store.started() or next(store.players()) ~= nil) and ' (paused)' or ' (waiting)')
     local head_left = string.format('%s%s  %s%s', lead, title, metrics.fmt_time(store.elapsed(now)), state)
     local head_right = (party_dps > 0) and (metrics.fmt_num(party_dps) .. '/s') or ''
-    local tail = (head_right ~= '' and (head_right .. ' ') or '') .. '[X]'            -- party DPS, then the hide button at the far right
+    local mini = settings.collapsed and true or false
+    local tail = (head_right ~= '' and (head_right .. ' ') or '') .. '[-] [X]'        -- party DPS, then minimize and hide at the far right
+    if mini then tail = (head_right ~= '' and (head_right .. ' ') or '') .. '[+] [X]' end
     plain_w = math.max(plain_w, #head_left + 2 + #tail, 30)
+    if mini then plain_w = math.max(hud.full_w or 0, #head_left + 2 + #tail, 30)       -- minimized: same width, title bar only
+    else hud.full_w = plain_w end
     hud.close_col = plain_w - 3
+    hud.min_col = plain_w - 7
     local lines, recs = {}, {}
     local label_cols
     lines[1] = head_left .. string.rep(' ', math.max(1, plain_w - #head_left - #tail)) ..
-        (head_right ~= '' and ('\\cs(255,230,120)' .. head_right .. '\\cr ') or '') .. '\\cs(235,70,70)[X]\\cr'
+        (head_right ~= '' and ('\\cs(255,230,120)' .. head_right .. '\\cr ') or '') ..
+        '\\cs(120,190,255)' .. (mini and '[+]' or '[-]') .. '\\cr \\cs(235,70,70)[X]\\cr'
+    if mini then
+        label_info = nil; rowrecs = {}; line_count = 1; hud.max_chars = plain_w
+        hud.set_active({})
+        return lines[1]
+    end
     -- column labels, only when extra columns are switched on (rank/name/DPS/% are self-explanatory)
     if ncols > 2 and #entries > 0 then
         local labels = {}
@@ -513,7 +539,6 @@ local function build(store, roster, now)
         end
     end
     if nrows == 0 and #entries == 0 then lines[2] = '  no combat recorded yet' end
-    self_line = nil
     label_info = label_cols
     rowrecs = recs
     line_count = #lines
@@ -525,7 +550,8 @@ end
 function hud.update(store, roster, now)
     if not frame or not settings or not settings.visible then return end
     if now - last_draw < 0.5 then return end
-    if not (store.is_dirty() or store.running(now)) then return end
+    if not (store.is_dirty() or store.running(now) or hud.redraw) then return end
+    hud.redraw = false
     last_draw = now
     store.clear_dirty()
     local text = build(store, roster, now)

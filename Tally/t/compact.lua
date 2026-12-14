@@ -39,7 +39,21 @@ local L = lines_of(panel.text)
 
 -- ---- layout: header + rows, nothing else
 eq(L[1]:find('^  Tally') ~= nil, true, 'header: two spaces for the gear, then the title: [' .. plain(L[1]):sub(1, 14) .. ']')
-eq(plain(L[1]):find('/s %[X%]$') ~= nil, true, 'header ends with party DPS per second, then the [X] hide button')
+eq(plain(L[1]):find('/s %[%-%] %[X%]$') ~= nil, true, 'header ends with party DPS per second, then [-] minimize and the [X] hide button')
+
+-- minimize to the title bar and expand again
+do
+  local full_w = #plain(L[1])
+  hud.set_collapsed(true); hud.update(store, roster, 101)
+  local M = lines_of(panel.text)
+  eq(#M, 1, 'minimized: one line, the title bar'); eq(plain(M[1]):find('/s %[%+%] %[X%]$') ~= nil, true, 'minimized header shows [+] and [X]')
+  eq(#plain(M[1]), full_w, 'minimized panel keeps its width'); eq(s.collapsed, true, 'minimized state is a saved setting')
+  eq(hud.collapsed(), true, 'collapsed() says so')
+  hud.set_collapsed(false); hud.update(store, roster, 102)
+  eq(#lines_of(panel.text) > 1, true, 'expanded again: rows are back'); eq(plain(lines_of(panel.text)[1]):find('%[%-%] %[X%]$') ~= nil, true, 'with [-] again')
+  hud.set_collapsed(); eq(s.collapsed, true, 'nil toggles'); hud.set_collapsed(); hud.update(store, roster, 103)
+  eq(hud.min_col ~= nil and hud.min_col == hud.close_col - 4, true, '[-] sits four columns left of [X]')
+end
 local nrows = #L - 1
 eq(nrows >= 2, true, 'rows drawn: ' .. nrows)
 eq(plain(L[2]):find('^1 %S+') ~= nil, true, 'row 1 starts with rank and name: [' .. plain(L[2]):sub(1, 20) .. ']')

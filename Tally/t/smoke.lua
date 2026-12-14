@@ -192,11 +192,36 @@ end
 
 -- ---- the [X] hides the panel ----
 do
-  local boxp = boxes[1]; local line1 = plain(boxp.text:match('^[^\n]*')); assert(line1:find('%[X%]$'), 'panel header ends with [X]: ' .. line1)
+  local boxp = boxes[1]; local line1 = plain(boxp.text:match('^[^\n]*')); assert(line1:find('%[X%]$') and line1:find('%[%-%] %[X%]$'), 'panel header ends with [-] [X]: ' .. line1)
   cmd('hide'); tick(); assert(not boxp.shown, 'hidden'); cmd('show'); tick(); assert(boxp.shown, 'shown again')
   local hud_ = require('hud'); local cx, cy = boxp.x + (hud_.close_col + 1) * CW, boxp.y + LH * 0.5
   H(1, cx, cy, 0, false); H(2, cx, cy, 0, false); tick(); assert(not boxp.shown, 'clicking [X] hides the panel')
   cmd('show'); tick(); assert(boxp.shown, 'and //tt show brings it back')
+end
+
+-- ---- an empty report says why, //tt status shows the state ----
+do
+  cmd('reset', 'parse'); cmd('stop')
+  local n0 = #chat; cmd('report', 'me')
+  local said = false; for k = n0 + 1, #chat do if chat[k]:find('nothing to report', 1, true) and chat[k]:find('STOPPED', 1, true) then said = true end end
+  assert(said, 'an empty report while stopped explains it')
+  cmd('status'); assert(chat[#chat]:find('STOPPED', 1, true) and chat[#chat]:find('ignored while stopped', 1, true), 'status: ' .. tostring(chat[#chat]))
+  cmd('start')
+end
+
+-- ---- the [-] minimizes the panel to its title bar, [+] expands it ----
+do
+  local boxp = boxes[1]; local hud_ = require('hud')
+  local mx, my = boxp.x + (hud_.min_col + 1) * CW, boxp.y + LH * 0.5
+  local before = #(boxp.text:gsub('[^\n]', ''))
+  assert(before > 0, 'the panel has rows to hide')
+  H(1, mx, my, 0, false); assert(H(2, mx, my, 0, false) == true, 'the release of the click is swallowed'); tick()
+  assert(#(boxp.text:gsub('[^\n]', '')) == 0, 'clicking [-] leaves only the title bar: ' .. boxp.text)
+  assert(plain(boxp.text):find('%[%+%] %[X%]$'), 'which now offers [+]')
+  cmd('max'); tick(); assert(#(boxp.text:gsub('[^\n]', '')) == before, '//tt max expands it')
+  cmd('min'); tick(); assert(#(boxp.text:gsub('[^\n]', '')) == 0, '//tt min minimizes it')
+  local mx2, my2 = boxp.x + (hud_.min_col + 1) * CW, boxp.y + LH * 0.5
+  H(1, mx2, my2, 0, false); H(2, mx2, my2, 0, false); tick(); assert(#(boxp.text:gsub('[^\n]', '')) == before, 'clicking [+] expands it')
 end
 
 -- ---- AE and AE% are separate columns: an exact name picks one ----

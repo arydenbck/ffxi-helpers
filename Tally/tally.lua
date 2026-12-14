@@ -1,12 +1,10 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.8.7'
+_addon.version  = '0.9.1'
 _addon.commands = { 'tally', 'tt' }
 
--- Tally: live combat parser with the "Compact" UI (bar rows, hover tooltip, grouped settings, reports).
--- Tally: combat parser for you, party, alliance, pets and trusts.
--- Phase 1: roster cache, action classifier, running totals, Damage view,
--- DoT application counts, debug log. Parsing is automatic from load.
+-- Tally: live combat parser for you, party, alliance, pets and trusts, with the "Compact" UI (bar rows, hover tooltip,
+-- grouped settings, reports, rewards and abilities windows). Parsing is automatic from load.
 
 require('luau')
 config = require('config')
@@ -25,6 +23,7 @@ local hitlog   = require('hitlog')
 
 local defaults = {
     visible = true,
+    collapsed = false,    -- panel minimized to its title bar ([-] / [+] in the header, //tt min)
     merge = false,        -- combine pets and trusts under their owner
     top = 8,
     bar_dx = 0, bar_dy = 0,   -- nudge for the row highlight rectangle (pixels), see //tt barnudge
@@ -43,8 +42,8 @@ local defaults = {
     icon = 'image',       -- gear in the header: 'image' (icon.png) or 'text' (a * in the header; use if the image shows behind the panel)
     order = '',           -- comma-separated column keys in the order to show them (set from the settings window)
     gap = 5,
-    rewards = { pins = 'xp,lp,mp,cp,jp,ep', auto = false, probe = false, onload = true, x = -1, y = -1 },
-    abilities = { x = -1, y = -1 },   -- //tt rewards: pinned list, automatic currency reads, probe log, window position
+    rewards = { pins = 'xp,lp,mp,cp,jp,ep', auto = false, probe = false, onload = true, x = -1, y = -1 },   -- //tt rewards: pinned list, automatic currency reads, probe log, window position
+    abilities = { x = -1, y = -1 },                                                                          -- //tt abilities: window position
     debug = false,        -- new and untested: off until asked for
     hud = {
         pos = { x = 100, y = 200 },
@@ -93,13 +92,19 @@ local function report_keys(str)
     return keys
 end
 
+local report_why = function() return 'nothing has been recorded yet' end     -- replaced below, once the stopped state exists
+
 -- Post the report. `o` overrides the saved profile: { channel =, tell =, top =, keys = }. Returns a short status.
 local function hud_report_send(o)
     o = o or {}
     local ch = o.channel or settings.report.channel
     local top = o.top or settings.report.top
     local keys = o.keys or report_keys()
-    local lines = report.chat_lines(report_rows(), keys, top, report_title())
+    local rows = report_rows()
+    if #rows == 0 then
+        windower.add_to_chat(207, '[Tally] nothing to report: ' .. report_why())
+    end
+    local lines = report.chat_lines(rows, keys, top, report_title())
     local n = report.post(ch, lines, o.tell)
     local where = o.tell and ('tell ' .. o.tell) or report.CHANNELS[ch][2]
     return string.format('%s %d line%s to %s', report.CHANNELS[ch][1] and 'queued' or 'showed', n, n == 1 and '' or 's', where)
@@ -157,7 +162,11 @@ store.mark_dirty()   -- draw the empty panel on the first frame
 
 local last_tick = 0
 local last_gil = -10
-local cnt = { actions = 0, engaged = 0 }
+local cnt = { actions = 0, engaged = 0, dropped = 0, dlog = 0 }   -- dropped: action packets ignored while stopped
+report_why = function()
+    if not paused then return 'nothing has been recorded yet' end
+    return 'Tally is STOPPED (' .. (resume_on_combat and 'you zoned and it has not seen combat since; //tt start begins now' or '//tt start resumes it') .. '), ' .. cnt.dropped .. ' action packets were ignored'
+end
 local last_beat, last_beat_sig = 0, ''
 
 -- ---------------- debug log ----------------
@@ -260,7 +269,7 @@ end
 
 -- ---------------- packet events ----------------
 windower.register_event('action', function(act)
-    if paused and not resume_on_combat then return end
+    if paused and not resume_on_combat then cnt.dropped = cnt.dropped + 1; return end
     local now = os.clock()
     roster.update(now)
     local events, engaged = classify.action(act, roster, now)
@@ -268,7 +277,12 @@ windower.register_event('action', function(act)
         -- stopped by a zone change: the first sign of combat (we act against an enemy, or an enemy acts on us) starts it all again
         local combat = engaged
         for i = 1, #events do if events[i].t == 'taken' or events[i].t == 'avoid' then combat = true end end
-        if not combat then return end
+        if not combat then
+            cnt.dropped = cnt.dropped + 1
+            if cnt.dlog < 25 then cnt.dlog = cnt.dlog + 1; log('stopped after zoning: ignored action packet (category %s, actor %s, %d events, not combat)', tostring(act.category), tostring(act.actor_id), #events) end
+            return
+        end
+        log('stopped after zoning: combat seen (category %s, actor %s), starting again', tostring(act.category), tostring(act.actor_id))
         set_stopped(false, 'combat started')
     end
     if hits_on then hits_write(act, events) end
@@ -476,6 +490,8 @@ local function reload_roster()
 end
 
 windower.register_event('zone change', function()
+    cnt.dlog = 0
+    log('zone change: stopped, waiting for combat (ignored so far: %d)', cnt.dropped)
     set_stopped(true, 'you changed zone', true)
     reload_roster()
     if settings.rewards.auto then rewards.trigger(os.clock(), 'zone change') end
@@ -506,6 +522,7 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
     if mtype == 1 then                                      -- left button pressed
         if blocked then return end
         if hud.icon_hit(x, y) then ui.toggle(); swallow[1] = true; return true end
+        if hud.min_hit(x, y) then hud.set_collapsed(); store.mark_dirty(); config.save(settings); swallow[1] = true; return true end
         if hud.close_hit(x, y) then hud.hide(); windower.add_to_chat(207, '[Tally] panel hidden (//tt show or the Panel block in the settings window brings it back)'); swallow[1] = true; return true end
         if ui.is_open() and ui.click(x, y) then swallow[1] = true; return true end
         if rewards_ui.is_open() and rewards_ui.click(x, y) then swallow[1] = true; return true end
@@ -898,6 +915,12 @@ windower.register_event('addon command', function(cmd, ...)
         else
             say('//tt rewards [open|close|reset|refresh|report [channel]|save [name]|auto on|off|probe on|off|labels|pin <item>|unpin <item>|list]')
         end
+    elseif cmd == 'min' or cmd == 'minimize' or cmd == 'max' or cmd == 'maximize' or cmd == 'collapse' or cmd == 'expand' then
+        local want = (cmd == 'min' or cmd == 'minimize' or cmd == 'collapse') and true or ((cmd == 'max' or cmd == 'maximize' or cmd == 'expand') and false or nil)
+        local v = args[1] and args[1]:lower()
+        if cmd == 'min' and (v == 'off' or v == 'no') then want = false end
+        hud.set_collapsed(want); store.mark_dirty(); config.save(settings)
+        say(hud.collapsed() and 'panel minimized to its title bar ([+] or //tt max brings it back)' or 'panel expanded')
     elseif cmd == 'show' then hud.show(); store.mark_dirty(); hud.force()
     elseif cmd == 'hide' then hud.hide()
     elseif cmd == 'reset' then
@@ -927,6 +950,13 @@ windower.register_event('addon command', function(cmd, ...)
         if sub == 'open' or sub == 'show' then abilities_ui.open()
         elseif sub == 'close' or sub == 'hide' then abilities_ui.close()
         else abilities_ui.toggle() end
+    elseif cmd == 'status' then
+        local players = 0
+        for _ in pairs(store.players()) do players = players + 1 end
+        say('v%s: %s%s | clock %s | %d players recorded | action packets seen %d (against enemies %d), ignored while stopped %d | panel %s',
+            _addon.version, paused and 'STOPPED' or 'recording', paused and (resume_on_combat and ' (zoned, waits for combat; //tt start to begin now)' or ' (//tt start to resume)') or '',
+            metrics.fmt_time(store.elapsed(os.clock())), players, cnt.actions, cnt.engaged, cnt.dropped,
+            not settings.visible and 'hidden' or (settings.collapsed and 'minimized' or 'expanded'))
     elseif cmd == 'hits' then
         local sub = args[1] and args[1]:lower()
         if sub == 'on' then

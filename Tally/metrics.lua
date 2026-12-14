@@ -153,17 +153,6 @@ function metrics.crit_rate(d)
     return d.crits / d.swings * 100
 end
 
--- Combined accuracy across the hands given: all hits over all swings (not an average of percentages).
-function metrics.combined(r)
-    local d = { swings = 0, hits = 0, crits = 0 }
-    for _, hand in ipairs({ 'main', 'off', 'ranged' }) do
-        d.swings = d.swings + r[hand].swings
-        d.hits = d.hits + r[hand].hits
-        d.crits = d.crits + r[hand].crits
-    end
-    return d
-end
-
 -- Multi-attack rates from round-size counts {n1, n2, n3, n4}. Quad is tried first, then triple, then double:
 --   quad = P4,  triple = P3 / (1 - quad),  double = P2 / ((1 - quad) x (1 - triple)).
 -- Returns { rounds, quad, triple, double, avg } with rates in percent (nil when they cannot be worked out).

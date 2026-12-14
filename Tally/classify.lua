@@ -169,7 +169,6 @@ function classify.action(act, roster, now)
         end
         if enemy and acts then
             engaged = true
-            local tally_ok = true
             if cat == 1 then
                 local n = { main = 0, off = 0 }
                 local rn = 0

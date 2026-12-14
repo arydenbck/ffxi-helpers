@@ -1,4 +1,4 @@
-# Tally (version 0.8.7)
+# Tally (version 0.9.1)
 
 > ## ⬇️ Download
 > **[Download Tally.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/tally-latest/Tally.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load tally`.
@@ -109,6 +109,14 @@ What your character gained since Tally loaded: **XP**, **LP** (limit points), **
 - **Probe log:** `//tt rewards probe on` writes `data/tally_rewards_probe.log`: every message and packet that changed a number, every currency read with what changed, requests sent, reward-looking chat lines, and any currency label Tally did not recognise. Send that file if a number looks wrong or a currency is missing.
 
 Commands: `//tt rewards [open|close|reset|refresh|report [channel]|save [name]|auto on|off|probe on|off|labels|pin <item>|unpin <item>|list]` (`labels` writes every name in the game's currency lists, tracked or not, to `data/tally_currencies.log`)
+
+## When a report comes up empty
+
+If a report has nothing to post, Tally now says why in chat. After a zone change Tally is stopped and ignores everything until it sees combat (or you type `//tt start`); the message tells you when that is the reason and how many action packets were ignored. `//tt status` prints the same state any time: recording or stopped, the clock, how many players are recorded, action packets seen and ignored, and whether the panel is expanded, minimized or hidden. With `//tt debug on`, the log also records the zone stop, each ignored packet right after zoning (the first 25: category, actor, why it did not count as combat) and the moment recording starts again.
+
+## Minimize the panel
+
+The `[-]` in the panel's header (just left of `[X]`) shrinks the panel to its title bar: the name, timer and party DPS stay, the rows and column labels are hidden, and the panel keeps its width. The button becomes `[+]`; click it to expand again. `//tt min` and `//tt max` do the same from the console. The state is saved, so the panel comes back minimized or expanded the way you left it. Nothing stops while it is minimized: the parse keeps running and the data is untouched.
 
 ## Abilities window (`//tt abilities`)
 

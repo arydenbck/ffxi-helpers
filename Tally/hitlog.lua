@@ -3,8 +3,6 @@
 -- check what a hit really was (added effects, spikes, unknown messages).
 local hitlog = {}
 
-local function yn(b) return b and 'y' or 'n' end
-
 -- ctx: { name = function(id), ally = function(id), text = function(msg_id) -> string or nil }
 -- Returns a list of lines, or {} when no one on our side is involved.
 function hitlog.lines(act, events, ctx, seq)

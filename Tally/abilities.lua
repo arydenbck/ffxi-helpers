@@ -46,7 +46,7 @@ function abilities.pages(flat, per)
     local pages, cur, who = {}, {}, nil
     for _, l in ipairs(flat) do
         if l.kind == 'player' then who = l.name end
-        if #cur >= per then pages[#pages + 1] = cur; cur = {} end
+        if #cur >= per or (l.kind == 'player' and #cur >= per - 1) then pages[#pages + 1] = cur; cur = {} end
         if #cur == 0 and l.kind == 'row' and who then cur[1] = { kind = 'player', name = who .. ' (cont.)' } end
         cur[#cur + 1] = l
     end

@@ -114,7 +114,7 @@ end
 
 -- ---- state ----
 local st
-local timeline, sink = {}, nil          -- recent events (for //tt rewards probe), and a function that also writes them to a file
+local sink = nil                     -- a function that writes each note to the probe file (//tt rewards probe)
 local self_name, self_id, self_job, self_nation
 local NATIONS = { [0] = "san d'oria", [1] = 'bastok', [2] = 'windurst' }      -- windower.ffxi.get_player().nation
 local function clock() return os.clock() end      -- looked up each time, so the tests can move time
@@ -134,17 +134,13 @@ function rewards.set_self(name, id, job_full, nation)
     self_name = name and name:lower() or nil; self_id = id; self_job = job_full and norm(job_full) or nil
     self_nation = NATIONS[nation] and norm(NATIONS[nation]) or nil
 end
-function rewards.self_id() return self_id end
 function rewards.set_sink(f) sink = f end
 
 local function note(kind, text)
     local line = string.format('[%s] %-10s %s', os.date('%H:%M:%S'), kind, text)
-    timeline[#timeline + 1] = line
-    if #timeline > 400 then table.remove(timeline, 1) end
     if sink then sink(line) end
 end
 rewards.note = note
-function rewards.timeline() return timeline end
 
 -- Start over. Currency, merit and job point baselines become what the game last said, so gains start again from zero.
 function rewards.reset()
@@ -207,8 +203,6 @@ function rewards.rolling(key)
     return roll_rate(key)
 end
 function rewards.has_snapshot() return st.snapshots > 0 end
-function rewards.snapshots() return st.snapshots end
-function rewards.last_snapshot() return st.last_snapshot end
 
 -- Currencies that exist once, however the game labels them; everything else gets one row per packet label (so two labels
 -- that match the same name can never overwrite each other).
@@ -336,7 +330,7 @@ function rewards.points_packet(fields)
     if type(fields) ~= 'table' then return end
     local seen = {}
     for _, f in ipairs(numfields(fields)) do
-        local label, n, v = f[1], f[2], f[3]
+        local n, v = f[2], f[3]
         if n == 'limit points' then
             if st.lpv.base == nil then st.lpv.base = v end
             st.lpv.now = v; seen[#seen + 1] = 'LP=' .. v
@@ -476,7 +470,7 @@ function rewards.value(key)
     end
     return st.core[key] or 0
 end
-function rewards.core(key) return rewards.value(key) end
+function rewards.core(key) return rewards.value(key) end      -- (the tests read it by this name)
 function rewards.core_count(key) return st.counts[key] or 0 end
 
 -- rows for the pinned list: { key, label, value (gained), spent, net, start, now, per_hour, known, currency }
