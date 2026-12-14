@@ -54,6 +54,10 @@ do
   eq(model.get(sm, { 1 }).text, 'a', 'item 1 is still a')
   local back = model.deserialize_ws(model.serialize_ws({ tabs = { sm }, active = 1 })).tabs[1]
   eq(back.sorted, true, 'the sorted view is saved')
+  sm.sorted = nil; local want = order(); sm.sorted = true
+  back.sorted = nil
+  local got = {}; for _, r in ipairs(model.flatten(back)) do got[#got + 1] = model.path_str(r.path) .. r.node.text end
+  eq(table.concat(got, ' '), want, 'saved while sorted, reloaded and unsorted: the original order is still there')
   sm.sorted = nil
   eq(order(), before, 'turned off: the original order is back')
 end

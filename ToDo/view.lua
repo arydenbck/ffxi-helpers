@@ -86,7 +86,7 @@ function V.layout(m, st)
             local z, sp
             if k == 1 then
                 if i > (page - 1) * per + 1 then decor[#decor + 1] = { #lines + 1, 0, V.CONTENT - 1, 'rule2' }; gaps[#lines + 1] = true end
-                local prefix = pch .. ' ' .. indent .. (n.done and '[x]' or '[ ]') .. ' - ' .. fit(model.path_str(r.path), numw - 0)
+                local prefix = pch .. ' ' .. indent .. (n.done and '[x]' or '[ ]') .. ' - ' .. fit(model.path_str(r.path), numw)
                 local line = fit(prefix .. part, 46)
                 z = { top and { 0, 1, 'pri', r.path } or { 0, 0, 'none' }, { 2 + #indent, 2 + #indent + 2, 'toggle', r.path }, { textcol, 46, 'edit', r.path } }
                 sp = { { 0, 0, top and pcol or C.done }, { 2 + #indent, 2 + #indent + 2, n.done and C.add or C.btn }, { 2 + #indent + 4, 2 + #indent + 4, C.done }, { 2 + #indent + 6, textcol - 1, C.num }, { textcol, 46, col } }
@@ -95,11 +95,6 @@ function V.layout(m, st)
                     line = line .. b[2] .. (bi < #BTN and ' ' or '')
                     z[#z + 1] = { b[1], b[1], b[3], r.path }
                     local bc = b[3] == 'del' and C.del or (b[3] == 'sub' and C.add or C.btn)
-                    if b[3] == 'prihigh' or b[3] == 'primed' or b[3] == 'prilow' then      -- H red, M yellow, L blue; the current one is bright, the others dim
-                        local key = b[3] == 'prihigh' and 'high' or (b[3] == 'primed' and 'medium' or 'low')
-                        local base = key == 'high' and C.hi or (key == 'medium' and C.med or C.low)
-                        bc = (n.pri or 'medium') == key and base or { math.floor(base[1] * 0.4), math.floor(base[2] * 0.4), math.floor(base[3] * 0.4) }
-                    end
                     sp[#sp + 1] = { b[1], b[1], bc }
                 end
                 add(line, z, sp)

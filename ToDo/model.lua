@@ -111,10 +111,10 @@ local function strip_done(list)
 end
 function M.clear_done(m) return strip_done(m.items) end
 
--- every visible item in order: { path, node, depth }. With m.sorted the top-level entries are shown High, Medium, Low (equal priorities
+-- every visible item in order: { path, node, depth } (raw = true: the real order, whatever the sort setting). With m.sorted the top-level entries are shown High, Medium, Low (equal priorities
 -- keep their order); their numbers (paths) are always the real ones, so turning the sort off gives the original order back.
 local RANK = { high = 1, medium = 2, low = 3 }
-function M.flatten(m)
+function M.flatten(m, raw)
     local out = {}
     local function walk(list, base, sorted)
         local order = {}
@@ -131,13 +131,13 @@ function M.flatten(m)
             walk(n.subs, p, false)
         end
     end
-    walk(m.items, {}, m.sorted)
+    walk(m.items, {}, m.sorted and not raw)
     return out
 end
 
 function M.counts(m)
     local total, done = 0, 0
-    for _, r in ipairs(M.flatten(m)) do total = total + 1; if r.node.done then done = done + 1 end end
+    for _, r in ipairs(M.flatten(m, true)) do total = total + 1; if r.node.done then done = done + 1 end end
     return total, done
 end
 
@@ -229,7 +229,7 @@ end
 -- one line per item:  depth <TAB> 0|1 <TAB> text
 function M.serialize(m)
     local out = {}
-    for _, r in ipairs(M.flatten(m)) do out[#out + 1] = r.depth .. '\t' .. (r.node.done and 1 or 0) .. (r.node.pri == 'high' and 'H' or r.node.pri == 'low' and 'L' or '') .. '\t' .. r.node.text end
+    for _, r in ipairs(M.flatten(m, true)) do out[#out + 1] = r.depth .. '\t' .. (r.node.done and 1 or 0) .. (r.node.pri == 'high' and 'H' or r.node.pri == 'low' and 'L' or '') .. '\t' .. r.node.text end
     return table.concat(out, '\n') .. (#out > 0 and '\n' or '')
 end
 

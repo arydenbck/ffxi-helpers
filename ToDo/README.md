@@ -1,4 +1,4 @@
-# ToDo (version 0.5.0)
+# ToDo (version 0.5.1)
 
 > ## ⬇️ Download
 > **[Download ToDo.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/todo-latest/ToDo.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load todo`.

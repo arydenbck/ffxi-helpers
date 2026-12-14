@@ -26,6 +26,7 @@ end
 function Frame.new(look, pos)
     local self = setmetatable({}, Frame)
     self.look = look
+    self.size = (look.text or {}).size       -- the text size new lines are made at (set_size keeps it current)
     self.pad = look.padding or 4
     self.x, self.y = pos.x, pos.y
     self.w, self.h = 0, 0
@@ -53,7 +54,7 @@ function Frame:origin() return self.x + self.pad, self.y + self.pad end
 function Frame:measure()
     local ok, w, h1 = pcall(self.head.extents, self.head)
     if not (ok and w and h1 and h1 > 0 and w > 0) then return false end
-    if not self.probe then self.probe = new_text(self.look, -2000, -2000); self.probe:size((self.look.text or {}).size or 12) end
+    if not self.probe then self.probe = new_text(self.look, -2000, -2000); self.probe:size(self.size or 12) end
     self.probe:update({ text = 'Wg\nWg' }); self.probe:show()
     local ok2, _, h2 = pcall(self.probe.extents, self.probe)
     self.probe:hide()
@@ -107,7 +108,7 @@ end
 function Frame:set_alpha(a) self.alpha = a; if self.bgimg then self.bgimg:alpha(a) end end
 
 function Frame:set_size(n)
-    self.look.text = self.look.text or {}
+    self.size = n
     pcall(self.head.size, self.head, n)
     pcall(self.rhead.size, self.rhead, n)
     for _, t in ipairs(self.rrows) do pcall(t.size, t, n) end
@@ -127,7 +128,7 @@ function Frame:update(body, head, extra, right)
     if self.right[1] then self.rhead:update({ text = self.right[1].text }) end
     self.nrows = #body
     self.extra = extra or {}
-    local size = (self.look.text or {}).size
+    local size = self.size
     for i = #self.rows + 1, #body do
         local t = new_text(self.look, self.x + self.pad, self.y + self.pad)
         if size then pcall(t.size, t, size) end

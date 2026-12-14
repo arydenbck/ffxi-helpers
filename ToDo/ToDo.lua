@@ -1,6 +1,6 @@
 _addon.name     = 'ToDo'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.5.0'
+_addon.version  = '0.5.1'
 _addon.commands = { 'todo', 'td' }
 
 -- ToDo: a simple to-do list window. Items can be ticked off, deleted, reordered and nested (sub-items).
@@ -124,8 +124,8 @@ local function redraw()
     st.updated = stamp(); st.sorted = list.sorted
     st.tabnames = {}; for i, tb in ipairs(ws.tabs) do st.tabnames[i] = tb.name end
     st.active = ws.active
-    local pages
-    lines, zones, spans, pages, decor, gaps = view.layout(list, st)
+    local _pages
+    lines, zones, spans, _pages, decor, gaps = view.layout(list, st)
     -- Rows: the entry text and the button area are two text objects, so the buttons can sit a few pixels further right.
     local shown, right = {}, {}
     local gapx = settings.right_gap or 5
@@ -154,11 +154,15 @@ local function redraw()
 end
 
 local function show_frame() if frame then frame:show(); redraw() end end
-local function set_visible(v) settings.visible = v; config.save(settings); if frame then if v then show_frame() else frame:hide(); hide_decor() end end end
+local function set_visible(v)
+    settings.visible = v; config.save(settings)
+    if not v then st.input = nil end                       -- a hidden window must not keep swallowing the keyboard
+    if frame then if v then show_frame() else frame:hide(); hide_decor() end end
+end
 
 -- every recorded change stamps the list; quiet = true for things that are not edits (opening a tab, switching lists)
 local function changed(msg, quiet)
-    if msg then st.status = msg end
+    st.status = msg or ''
     if not quiet then ws.updated = os.time() end
     save(); redraw()
 end
@@ -167,7 +171,7 @@ local function fail(why) st.status = why or ''; redraw(); return false end
 
 -- ---------------------------------------------------------------- actions (shared by the window and the console)
 local actions = {}
-function actions.toggle(p) local ok, e = model.toggle(list, p); if ok == nil then return fail(e) end changed() end
+function actions.toggle(p) local ok, e = model.toggle(list, p); if ok == nil then return fail(e) end changed(model.path_str(p) .. (ok and ' done' or ' reopened')) end
 function actions.del(p) local ok, e = model.remove(list, p); if not ok then return fail(e) end changed('deleted ' .. model.path_str(p)) end
 local function locked(p) if list.sorted and #p == 1 then fail('top-level entries are in priority order: click Sort priority to turn it off before reordering'); return true end end
 function actions.up(p) if locked(p) then return end local np, e = model.move(list, p, -1); if not np then return fail(e) end changed('moved to ' .. model.path_str(np)) end
@@ -224,8 +228,8 @@ local function commit_input()
     else ok, e = model.edit(list, inp.path, inp.buf) end
     st.input = nil
     if not ok then return fail(e) end
+    if inp.mode ~= 'edit' then st.page = math.huge end                  -- show the page the new entry is on (the layout clamps it)
     changed(inp.mode == 'edit' and 'saved' or ('added ' .. model.path_str(ok)))
-    if inp.mode ~= 'edit' then st.page = math.huge; redraw() end
 end
 
 -- ---------------------------------------------------------------- keyboard (only while the text box is open)
@@ -246,7 +250,7 @@ local function on_key(dik, pressed)
     if dik == 42 or dik == 54 then shift = pressed end
     if dik == 58 and pressed then caps = not caps end
     if not pressed and held[dik] then held[dik] = nil; return true end   -- the release of a key we took (Enter closes the box on press; its release must not reach the game)
-    if not st.input then return false end
+    if not st.input or not (frame and frame.visible) then return false end
     if pressed then held[dik] = true end
     if pressed then
         if dik == 1 then st.input = nil; redraw()
@@ -399,7 +403,7 @@ windower.register_event('addon command', function(cmd, ...)
         table.remove(a, 1)
         local ok, e = model.edit(list, p, table.concat(a, ' '))
         if not ok then say('%s', e) else changed('saved'); say('saved') end
-    elseif cmd == 'done' or cmd == 'check' or cmd == 'toggle' then local p = path_arg(a[1]); if p then run('toggle', p) end
+    elseif cmd == 'done' or cmd == 'check' then local p = path_arg(a[1]); if p then run('toggle', p) end
     elseif cmd == 'pri' or cmd == 'priority' then
         local p = path_arg(a[1]); if not p then return end
         local v, e = model.set_priority(list, p, a[2]); if not v then say('%s', e) else changed(model.path_str(p) .. ': ' .. v .. ' priority'); say('%s', st.status) end
