@@ -1,4 +1,4 @@
-# ToDo (version 0.5.1)
+# ToDo (version 0.6.0)
 
 > ## ⬇️ Download
 > **[Download ToDo.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/todo-latest/ToDo.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load todo`.
@@ -34,6 +34,10 @@ The row under the title shows your tabs as blocks, styled like Tally's settings 
 
 Each character has their own list by default. **This character / All characters** at the bottom of the window (or `//todo share [on|off]`) switches to one list shared by every character. Switching never deletes a list: the one you leave stays in its file, and if the list you switch to does not exist yet it starts as a copy of the one you were looking at. Lists are plain text in `data/<character>.txt` and `data/shared.txt`.
 
+## Minimize
+
+The `[-]` in the title bar (left of `[X]`) shrinks the window to its title bar: name, updated time and the done count stay, everything else is hidden. It turns into `[+]`; click it to expand again. `//todo min` and `//todo max` do the same from the console. Minimizing cancels an open text box. Minimized or expanded is the same for every character (it is kept in `data/ui_state.txt`, not in the per-character settings), so switching characters does not bring the full window back.
+
 ## Commands (`//todo` or `//td`)
 
 Items are addressed by the number shown in the window: `2` is the second item, `2.1` its first sub-item.
@@ -55,6 +59,7 @@ Items are addressed by the number shown in the window: `2` is the second item, `
 | `//todo tab add <name>`, `rename <name>`, `del`, `left`, `right` | manage tabs (the open tab) |
 | `//todo list` | print the open tab in chat |
 | `//todo share [on|off]` | one list for all characters / per character |
+| `//todo min`, `max` | minimize to the title bar / expand |
 | `//todo show`, `hide`, `pos x y`, `size n`, `rows n` | window |
 | `//todo chip <shrink %> [nudge px]` | tune the tab / button blocks: how much shorter than the text line they are (default 10) and a vertical nudge in pixels (default 0) |
 

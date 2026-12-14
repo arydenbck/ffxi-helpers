@@ -28,15 +28,16 @@ local C = { head = { 150, 165, 200 }, text = { 235, 235, 235 }, done = { 120, 12
             btn = { 120, 190, 255 }, add = { 80, 220, 80 }, del = { 235, 70, 70 }, warn = { 255, 190, 90 }, input = { 255, 230, 120 }, hi = { 245, 90, 90 }, med = { 245, 215, 70 }, low = { 120, 170, 235 } }
 V.colors = C
 
--- m: model; st: { input = { mode, buf, path }, page, per_page, status }
+-- m: model; st: { input = { mode, buf, path }, page, per_page, status, collapsed }
 -- returns lines, zones[line] = { { from, to, action, path } }, spans[line] = { { from, to, {r,g,b} } }, pages
 function V.layout(m, st)
     local lines, zones, spans, decor, gaps = {}, {}, {}, {}, {}
     local function add(text, z, sp) lines[#lines + 1] = text; zones[#lines] = z or {}; spans[#lines] = sp or {}; return #lines end
     local total, done = model.counts(m)
     local function rfit(s, n) s = tostring(s); if #s > n then return s:sub(1, n) end return string.rep(' ', n - #s) .. s end
-    local head = fit(V.TITLE, 7) .. fit('Updated: ' .. (st.updated or '-'), 36) .. rfit(done .. '/' .. total .. ' done', 11) .. ' [X]'
-    add(head, { { 55, 57, 'close' } }, { { 0, 6, { 255, 255, 255 } }, { 7, 42, C.head }, { 43, 54, C.head }, { 55, 57, C.del } })
+    local head = fit(V.TITLE, 7) .. fit('Updated: ' .. (st.updated or '-'), 32) .. rfit(done .. '/' .. total .. ' done', 11) .. ' ' .. (st.collapsed and '[+]' or '[-]') .. ' [X]'
+    add(head, { { 51, 53, 'min' }, { 55, 57, 'close' } }, { { 0, 6, { 255, 255, 255 } }, { 7, 49, C.head }, { 51, 53, C.btn }, { 55, 57, C.del } })
+    if st.collapsed then return lines, zones, spans, 1, decor, gaps end      -- minimized: the title bar only
     -- tab row(s): a coloured block behind each tab like Tally's settings tabs (green = open); [+] adds one
     local tl, tz, tx = '', {}, 0
     local function flush_tabs() local ln = add(tl, tz); for _, d in ipairs(tz) do decor[#decor + 1] = { ln, d[1], d[2], 'chip', d[5] } end tl, tz, tx = '', {}, 0 end

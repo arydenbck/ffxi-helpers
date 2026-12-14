@@ -1,6 +1,6 @@
 _addon.name     = 'ToDo'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.5.1'
+_addon.version  = '0.6.0'
 _addon.commands = { 'todo', 'td' }
 
 -- ToDo: a simple to-do list window. Items can be ticked off, deleted, reordered and nested (sub-items).
@@ -154,6 +154,27 @@ local function redraw()
 end
 
 local function show_frame() if frame then frame:show(); redraw() end end
+
+-- Minimized (title bar only) or expanded is the same on every character. Windower keeps settings per character, so the flag
+-- lives in its own small file that all characters read: data/ui_state.txt.
+local UI_STATE = (windower.addon_path or './') .. 'data/ui_state.txt'
+local function ui_read()
+    local f = io.open(UI_STATE, 'r'); if not f then return false end
+    local s = f:read('*a'); f:close()
+    st.collapsed = s:match('collapsed=(%d)') == '1'
+    return true
+end
+local function ui_write()
+    pcall(windower.create_dir, (windower.addon_path or './') .. 'data')
+    local f = io.open(UI_STATE, 'w'); if not f then return end
+    f:write('collapsed=' .. (st.collapsed and 1 or 0) .. '\n'); f:close()
+end
+local function set_collapsed(b)
+    if b == nil then b = not st.collapsed end
+    st.collapsed = b and true or false
+    if st.collapsed then st.input = nil; st.confirm = nil end        -- nothing to type into while it is a title bar
+    ui_write(); redraw()
+end
 local function set_visible(v)
     settings.visible = v; config.save(settings)
     if not v then st.input = nil end                       -- a hidden window must not keep swallowing the keyboard
@@ -199,6 +220,7 @@ function actions.none() end
 function actions.sortpri() list.sorted = (not list.sorted) or nil; changed(list.sorted and 'sorted by priority (numbers unchanged; click Sort priority again for the original order)' or 'original order') end
 function actions.pri(p) local v, e = model.cycle_priority(list, p); if not v then return fail(e) end changed(model.path_str(p) .. ': ' .. v .. ' priority') end
 function actions.close() set_visible(false) end
+function actions.min() set_collapsed() end
 
 local function set_shared(on)
     if on == settings.shared then return end
@@ -354,11 +376,16 @@ end
 
 windower.register_event('load', function()
     ensure_frame()
+    if not ui_read() then ui_write() end
     who = who_am_i() or '_unknown'
     reload()
     if settings.visible then show_frame() else redraw() end
 end)
-windower.register_event('login', function(name) switch_character(who_am_i() or name) end)
+windower.register_event('login', function(name)
+    switch_character(who_am_i() or name)
+    if ui_read() then redraw() end                    -- the shared minimized/expanded flag follows you to the next character
+    if coroutine.schedule then coroutine.schedule(function() if ui_read() then redraw() end end, 3) end
+end)
 windower.register_event('logout', function() save() end)
 windower.register_event('unload', function() save(); config.save(settings); for _, sh in ipairs(shapes) do sh:destroy() end shapes = {}; if frame then frame:destroy(); frame = nil end end)
 windower.register_event('prerender', function() if frame and frame.visible and frame:fit() then redraw() end end)
@@ -374,6 +401,7 @@ local HELP = {
     '//todo pri <n> high|medium|low   set the priority of an item (the H / M / L letter at the left of a row cycles it)',
     '//todo sort          show the open tab in priority order (numbers stay the same; again = original order)',
     '//todo list          print the list       //todo share [on|off]   one list for all characters / per character',
+    '//todo min|max       shrink the window to its title bar / expand it (the [-] / [+] in the title bar)',
     '//todo show|hide|pos x y|size n|rows n',
 }
 local function path_arg(s)
@@ -388,6 +416,8 @@ windower.register_event('addon command', function(cmd, ...)
     local a = { ... }
     cmd = cmd and cmd:lower() or ''
     if cmd == '' or cmd == 'toggle' then set_visible(not settings.visible)
+    elseif cmd == 'min' or cmd == 'minimize' or cmd == 'collapse' then set_collapsed(true); say('minimized ([+] or //todo max brings it back)')
+    elseif cmd == 'max' or cmd == 'maximize' or cmd == 'expand' then set_collapsed(false); say('expanded')
     elseif cmd == 'show' then set_visible(true)
     elseif cmd == 'hide' then set_visible(false)
     elseif cmd == 'add' then

@@ -245,5 +245,26 @@ do
   eq(handlers['mouse'](7, x, y, 1, false), true, 'wheel swallowed'); eq(handlers['mouse'](7, 5000, 5000, 1, false), nil, 'wheel elsewhere untouched')
   eq(handlers['mouse'](1, 5000, 5000, 0, false), nil, 'press elsewhere untouched'); eq(release(), nil, 'its release untouched')
 end
+-- ---- minimize: the title bar only, the same on every character (data/ui_state.txt)
+do
+  local function state() local f = io.open('data/ui_state.txt'); local b = f and f:read('*a') or ''; if f then f:close() end; return b end
+  cmd('show'); cmd('rows', '15')
+  eq(plain(win.text):find('%[%-%] %[X%]') ~= nil, true, 'title bar has [-] [X]: ' .. plain(win.text):sub(1, 90))
+  click_at(line_of('Add item'), 1); release()                       -- a text box is open ...
+  click_at(1, 52); release()                                         -- ... and [-] minimizes: the box is cancelled
+  local pm = plain(win.text)
+  eq(pm:find('%[%+%] %[X%]') ~= nil, true, 'minimized shows [+]')
+  eq(pm:find('Add item') == nil and pm:find('Tab:') == nil and pm:find('%d+/%d+ done') ~= nil and pm:find('Updated') ~= nil, true, 'minimized: only the title bar: ' .. pm)
+  eq(#lines_boxes() >= 1 and select(2, pm:gsub('\n', '')) == 0, true, 'one line')
+  eq(handlers['keyboard'](30, true) ~= true, true, 'no text box left to swallow keys'); handlers['keyboard'](30, false)
+  eq(state():find('collapsed=1') ~= nil, true, 'flag saved to the shared file')
+  -- another character logs in: the shared file decides
+  name = 'Bolvanger'; handlers['login']('Bolvanger'); eq(plain(win.text):find('%[%+%] %[X%]') ~= nil, true, 'still minimized for the next character')
+  click_at(1, 52); release()
+  eq(plain(win.text):find('Add item') ~= nil and plain(win.text):find('%[%-%] %[X%]') ~= nil, true, 'click [+] expands')
+  eq(state():find('collapsed=0') ~= nil, true, 'expanded flag saved')
+  cmd('min'); eq(plain(win.text):find('Add item') == nil, true, '//todo min'); cmd('max'); eq(plain(win.text):find('Add item') ~= nil, true, '//todo max')
+  name = 'Aryden'; handlers['login']('Aryden')
+end
 handlers['unload']()
 print(fails == 0 and 'TODO OK' or ('FAILS: ' .. fails))
