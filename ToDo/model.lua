@@ -40,6 +40,7 @@ function M.add(m, text, path)
         local n = M.get(m, path)
         if not n then return nil, 'no item ' .. M.path_str(path) end
         if #path >= M.MAXD then return nil, 'items go at most ' .. M.MAXD .. ' levels deep' end
+        n.folded = nil                                        -- a new sub-item is never added out of sight
         list = n.subs; for i, v in ipairs(path) do base[i] = v end
     end
     list[#list + 1] = { text = text, done = false, subs = {}, pri = 'medium' }
@@ -83,7 +84,7 @@ function M.indent(m, path)
     local n = l[i]
     if #path + height(n) > M.MAXD then return nil, 'too deep (' .. M.MAXD .. ' levels at most)' end
     table.remove(l, i)
-    local prev = l[i - 1]; prev.subs[#prev.subs + 1] = n
+    local prev = l[i - 1]; prev.subs[#prev.subs + 1] = n; prev.folded = nil
     local np = {}; for k = 1, #path - 1 do np[k] = path[k] end
     np[#np + 1] = i - 1; np[#np + 1] = #prev.subs
     return np
@@ -128,11 +129,19 @@ function M.flatten(m, raw)
             local n = list[i]
             local p = {}; for k, v in ipairs(base) do p[k] = v end; p[#p + 1] = i
             out[#out + 1] = { path = p, node = n, depth = #p - 1 }
-            walk(n.subs, p, false)
+            if raw or not n.folded then walk(n.subs, p, false) end      -- a folded item hides its sub-items (they still count and are saved)
         end
     end
     walk(m.items, {}, m.sorted and not raw)
     return out
+end
+
+-- fold / unfold an item's sub-items; returns the new state (true = folded), or nil and why
+function M.fold(m, path)
+    local n = M.get(m, path); if not n then return nil, 'no item ' .. M.path_str(path or {}) end
+    if #n.subs == 0 then return nil, 'no sub-items to fold' end
+    n.folded = (not n.folded) or nil
+    return n.folded and true or false
 end
 
 function M.counts(m)
@@ -229,7 +238,7 @@ end
 -- one line per item:  depth <TAB> 0|1 <TAB> text
 function M.serialize(m)
     local out = {}
-    for _, r in ipairs(M.flatten(m, true)) do out[#out + 1] = r.depth .. '\t' .. (r.node.done and 1 or 0) .. (r.node.pri == 'high' and 'H' or r.node.pri == 'low' and 'L' or '') .. '\t' .. r.node.text end
+    for _, r in ipairs(M.flatten(m, true)) do out[#out + 1] = r.depth .. '\t' .. (r.node.done and 1 or 0) .. (r.node.pri == 'high' and 'H' or r.node.pri == 'low' and 'L' or '') .. (r.node.folded and #r.node.subs > 0 and 'F' or '') .. '\t' .. r.node.text end
     return table.concat(out, '\n') .. (#out > 0 and '\n' or '')
 end
 
@@ -238,11 +247,11 @@ function M.deserialize(str)
     local stack = {}               -- stack[d+1] = the list items of depth d go into
     stack[1] = m.items
     for line in tostring(str or ''):gmatch('[^\r\n]+') do
-        local d, done, pri, text = line:match('^(%d+)\t([01])([HL]?)\t(.*)$')
+        local d, done, pri, fold, text = line:match('^(%d+)\t([01])([HL]?)(F?)\t(.*)$')
         text = text and clean(text)
         if d and text ~= '' then
             d = math.min(tonumber(d), #stack - 1, M.MAXD - 1)
-            local n = { text = text, done = done == '1', subs = {}, pri = pri == 'H' and 'high' or pri == 'L' and 'low' or 'medium' }
+            local n = { text = text, done = done == '1', subs = {}, pri = pri == 'H' and 'high' or pri == 'L' and 'low' or 'medium', folded = fold == 'F' or nil }
             local list = stack[d + 1]; list[#list + 1] = n
             for k = #stack, d + 2, -1 do stack[k] = nil end
             stack[d + 2] = n.subs

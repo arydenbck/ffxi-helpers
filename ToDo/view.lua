@@ -87,10 +87,12 @@ function V.layout(m, st)
             local z, sp
             if k == 1 then
                 if i > (page - 1) * per + 1 then decor[#decor + 1] = { #lines + 1, 0, V.CONTENT - 1, 'rule2' }; gaps[#lines + 1] = true end
-                local prefix = pch .. ' ' .. indent .. (n.done and '[x]' or '[ ]') .. ' - ' .. fit(model.path_str(r.path), numw)
+                local has = #n.subs > 0                         -- the hyphen folds / unfolds the sub-items ('+' while they are hidden)
+                local prefix = pch .. ' ' .. indent .. (n.done and '[x]' or '[ ]') .. ' ' .. (has and n.folded and '+' or '-') .. ' ' .. fit(model.path_str(r.path), numw)
                 local line = fit(prefix .. part, 46)
                 z = { top and { 0, 1, 'pri', r.path } or { 0, 0, 'none' }, { 2 + #indent, 2 + #indent + 2, 'toggle', r.path }, { textcol, 46, 'edit', r.path } }
-                sp = { { 0, 0, top and pcol or C.done }, { 2 + #indent, 2 + #indent + 2, n.done and C.add or C.btn }, { 2 + #indent + 4, 2 + #indent + 4, C.done }, { 2 + #indent + 6, textcol - 1, C.num }, { textcol, 46, col } }
+                if has then z[#z + 1] = { 2 + #indent + 3, 2 + #indent + 5, 'fold', r.path } end
+                sp = { { 0, 0, top and pcol or C.done }, { 2 + #indent, 2 + #indent + 2, n.done and C.add or C.btn }, { 2 + #indent + 4, 2 + #indent + 4, has and C.btn or C.done }, { 2 + #indent + 6, textcol - 1, C.num }, { textcol, 46, col } }
                 line = fit(line, 47)                         -- column 46 stays empty; the buttons start at 47
                 for bi, b in ipairs(BTN) do
                     line = line .. b[2] .. (bi < #BTN and ' ' or '')

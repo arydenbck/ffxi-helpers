@@ -1,4 +1,4 @@
-# ToDo (version 0.6.0)
+# ToDo (version 0.7.0)
 
 > ## ⬇️ Download
 > **[Download ToDo.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/todo-latest/ToDo.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load todo`.
@@ -22,6 +22,7 @@ A simple to-do list window with tabs. Tick items off, delete them, nest sub-item
 - **Click an item's text** to edit it.
 - **Priority:** the letter at the far left of each row shows it: red `H` High, yellow `M` Medium (the default), blue `L` Low. Click it to cycle M, H, L, or use `//todo pri <n> high|medium|low`. Priority applies to top-level entries only (sub-items have none for now). A faint line separates the entries, with 3 px of extra air between them (`row_gap` in the addon's settings file) and 5 px between the entry text and the buttons (`right_gap`).
 - **Sort priority** (button beside Clear done, or `//todo sort [on|off]`) shows the open tab High, Medium, Low. It is a view, not a rewrite: every entry keeps its real number (so `3` is still `3` on screen and in the commands), equal priorities keep their order, and sub-items stay in order under their entry. Click the button again to get the original order back. While it is on, top-level entries cannot be moved with `^` `v` `>` (turn it off first). It is saved per tab.
+- **Fold:** on an item that has sub-items, the hyphen between the `[ ]` and the number folds them away: it turns into `+` and the sub-items are hidden. Click it again to show them. Hidden items still count in the `done` total and are saved (the folded state is kept too). Adding a sub-item to a folded item, or nesting one under it, unfolds it. An item without sub-items keeps a plain `-`.
 - Buttons on each row: `^` `v` move it up / down among its siblings (its sub-items travel with it), `<` `>` move it out of / into the item above it (nest it), `+` adds a sub-item, `x` deletes it.
 - **Clear done** removes ticked items. **`[X]`** hides the window (`//todo` brings it back). Drag the window anywhere; the position is saved.
 - Items nest three levels deep (item, sub-item, sub-sub-item). Long text wraps. More than 15 items page with `[<]` `[>]` (`//todo rows n`).

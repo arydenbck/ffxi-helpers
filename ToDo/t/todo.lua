@@ -266,5 +266,29 @@ do
   cmd('min'); eq(plain(win.text):find('Add item') == nil, true, '//todo min'); cmd('max'); eq(plain(win.text):find('Add item') ~= nil, true, '//todo max')
   name = 'Aryden'; handlers['login']('Aryden')
 end
+-- fold: the hyphen between [ ] and the number hides / shows an item's sub-items
+do
+  local fm = model.new(); model.add(fm, 'a'); model.add(fm, 'a1', { 1 }); model.add(fm, 'a2', { 1 }); model.add(fm, 'b')
+  local function shown() local o = {}; for _, r in ipairs(model.flatten(fm)) do o[#o + 1] = model.path_str(r.path) end return table.concat(o, ' ') end
+  eq(shown(), '1 1.1 1.2 2', 'unfolded shows everything')
+  eq(model.fold(fm, { 1 }), true, 'fold'); eq(shown(), '1 2', 'folded hides the sub-items')
+  eq(select(2, model.counts(fm)) == 0 and model.counts(fm) == 4, true, 'hidden items still count')
+  local fc = model.deserialize(model.serialize(fm)); eq(model.get(fc, { 1 }).folded, true, 'fold survives save / load'); eq(model.serialize(fc), model.serialize(fm), 'fold round trip')
+  eq(select(2, model.fold(fm, { 2 })), 'no sub-items to fold', 'nothing to fold')
+  model.add(fm, 'a3', { 1 }); eq(shown(), '1 1.1 1.2 1.3 2', 'adding a sub-item unfolds its parent')
+  model.fold(fm, { 1 }); model.indent(fm, { 2 }); eq(shown(), '1 1.1 1.2 1.3 1.4', 'nesting into a folded item unfolds it')
+  cmd('tab', 'add', 'Fold'); cmd('add', 'parent'); cmd('sub', '1', 'child one'); cmd('add', 'other')
+  eq(plain(win.text):find('child one') ~= nil, true, 'child shown')
+  eq(plain(win.text):find('%[ %] %- 1 ') ~= nil, true, 'hyphen when unfolded')
+  click_at(line_of('parent'), 6); release()
+  eq(plain(win.text):find('child one') == nil, true, 'click on the hyphen hides the sub-items')
+  eq(plain(win.text):find('%[ %] %+ 1 ') ~= nil, true, 'plus when folded')
+  eq(plain(win.text):find('0/3 done') ~= nil, true, 'count still includes hidden items')
+  click_at(line_of('parent'), 6); release()
+  eq(plain(win.text):find('child one') ~= nil, true, 'click again shows them')
+  local before = plain(win.text):match('Updated: %S+ ?%S*')
+  click_at(line_of('other'), 6); release()
+  eq(plain(win.text):find('%[ %] %- 2 ') ~= nil, true, 'an item without sub-items does nothing')
+end
 handlers['unload']()
 print(fails == 0 and 'TODO OK' or ('FAILS: ' .. fails))

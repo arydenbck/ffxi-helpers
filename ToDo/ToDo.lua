@@ -1,6 +1,6 @@
 _addon.name     = 'ToDo'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.6.0'
+_addon.version  = '0.7.0'
 _addon.commands = { 'todo', 'td' }
 
 -- ToDo: a simple to-do list window. Items can be ticked off, deleted, reordered and nested (sub-items).
@@ -193,6 +193,7 @@ local function fail(why) st.status = why or ''; redraw(); return false end
 -- ---------------------------------------------------------------- actions (shared by the window and the console)
 local actions = {}
 function actions.toggle(p) local ok, e = model.toggle(list, p); if ok == nil then return fail(e) end changed(model.path_str(p) .. (ok and ' done' or ' reopened')) end
+function actions.fold(p) local f, e = model.fold(list, p); if f == nil then return fail(e) end changed(nil, true) end   -- view only: no "Updated" change
 function actions.del(p) local ok, e = model.remove(list, p); if not ok then return fail(e) end changed('deleted ' .. model.path_str(p)) end
 local function locked(p) if list.sorted and #p == 1 then fail('top-level entries are in priority order: click Sort priority to turn it off before reordering'); return true end end
 function actions.up(p) if locked(p) then return end local np, e = model.move(list, p, -1); if not np then return fail(e) end changed('moved to ' .. model.path_str(np)) end
@@ -288,7 +289,19 @@ local function on_key(dik, pressed)
     end
     return true                                                    -- the game never sees keys typed into the box
 end
-windower.register_event('keyboard', function(dik, pressed, flags, blocked) if on_key(dik, pressed) then return true end end)
+-- If anything in the key handler ever fails, the key must still not reach the game while the text box is open (a handler that
+-- errors returns nothing, and the game then moves the character with the letters you type).
+local err_said = false
+windower.register_event('keyboard', function(dik, pressed, flags, blocked)
+    local was_open = st.input ~= nil
+    local ok, r = pcall(on_key, dik, pressed)
+    if not ok then
+        if not err_said then err_said = true; say('key handler error: %s', tostring(r)) end
+        if was_open then return true end
+        return
+    end
+    if r then return true end
+end)
 
 -- ---------------------------------------------------------------- mouse
 local function hit(mx, my)
