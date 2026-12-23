@@ -20,6 +20,7 @@ Windower 4 addons for Final Fantasy XI.
 | [ToDo](ToDo/) | To-do list window with tabs: tick off, delete, nest sub-items and reorder; add from the console or a text box; per character or shared list | [ToDo.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/todo-latest/ToDo.zip) |
 | [BattleMod (patched)](BattleMod-patched/) | Bug fixes and performance work for the stock BattleMod 3.34 (overlay for the original addon, plus upgraded job filter examples) | [BattleMod-patched.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/battlemod-latest/BattleMod-patched.zip) |
 | [Itemizer (patched)](Itemizer-patched/) | Ihina's Itemizer with a fix for ninjutsu: uses the specific tool already in your inventory instead of falling through to the universal tool (overlay for the original addon) | [Itemizer-patched.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/itemizer-latest/Itemizer-patched.zip) |
+| [Treasury](Treasury/) | Ihina's Treasury with lot/pass/drop profiles (`//tr load dynamis`), a window to browse and edit profiles and add items from your inventory, and drop safeguards (two-click drop, protected items, Linkpearls and Pearlsacks never dropped) | [Treasury.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/treasury-latest/Treasury.zip) |
 
 ## Installing
 

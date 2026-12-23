@@ -12,3 +12,4 @@ pathos|Pathos|.|Pathos|Pathos.zip
 battlemod|BattleMod-patched|battlemod|battlemod|BattleMod-patched.zip
 itemizer|Itemizer-patched|itemizer|itemizer|Itemizer-patched.zip
 todo|ToDo|.|ToDo|ToDo.zip
+treasury|Treasury|.|Treasury|Treasury.zip
