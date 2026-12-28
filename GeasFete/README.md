@@ -3,7 +3,7 @@
 A Windower 4 addon that tracks the Geas Fete NMs (Escha - Zi'Tah, Escha - Ru'Aun, Reisenjima), adds up the pop items the
 unfinished ones still need, and compares that with what you actually hold, on this character and on your mules.
 
-Version 0.3.4. Not yet tested in game: please report anything odd (and see `//gf diag` below).
+Version 0.3.4. Please report anything odd (and see `//gf diag` below).
 
 ## Install
 
@@ -12,7 +12,9 @@ Copy the `GeasFete` folder into `Windower4/addons/`, then `//lua load geasfete`.
 ## The window
 
 Styled like the Tally settings window; every click on it is taken by the addon, none reach the game. Drag it by any blank part.
-`[-]` shrinks it to its title bar, `[X]` hides it.
+`[-]` shrinks it to its title bar (`[+]` brings it back), `[X]` hides it.
+
+![Zone tab](screenshots/Main.png)
 
 | Tab | What it shows |
 | --- | --- |
@@ -20,6 +22,8 @@ Styled like the Tally settings window; every click on it is taken by the addon, 
 | Rollup | What the unfinished NMs still need, by zone / tier / level, with Need / Have / Short. |
 | Shop | The same, one line per item across all zones, biggest shortfall first. |
 | Mules | The characters being counted. Click one to leave it out. |
+
+![Shop tab](screenshots/Shop.png)
 
 Each group title shows its own count (`v T1  Lv119  12/12 done`). Click the title to fold the group; `[Complete]` ticks off every NM in
 the group, `[Clear]` reopens them (it asks `[Sure?]` first). `Clear all` (zone tabs) reopens every NM in every zone, also after a second click.
