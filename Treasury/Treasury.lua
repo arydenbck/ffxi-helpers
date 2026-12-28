@@ -1,6 +1,6 @@
 _addon.name = 'Treasury'
 _addon.author = 'Ihina'
-_addon.version = '1.5.0.0'
+_addon.version = '1.6.0.0'
 _addon.commands = {'treasury', 'tr'}
 
 res = require('resources')
@@ -821,6 +821,17 @@ do
             protect = function(name)
                 return protect_toggle(name)
             end,
+            create = function(name)
+                if not valid_profile_name(name) then
+                    return false, 'Use letters, numbers, _ and -'
+                end
+                if not load_profiles() then return false, 'Could not read profiles.lua' end
+                if profiles[name] then return false, '"' .. name .. '" already exists' end
+                profiles[name] = empty_profile()
+                if not save_profiles() then return false, 'Could not save profiles.lua' end
+                log('Created profile "%s".':format(name))
+                return true
+            end,
             toggle = function(pname, group, name)
                 return profile_toggle(pname, group, name)
             end,
@@ -892,6 +903,11 @@ windower.register_event('mouse', function(mtype, x, y, delta, blocked)
     elseif mtype >= 7 and mtype <= 9 then                   -- extra mouse buttons
         if over and not blocked then return true end
     end
+end)
+
+-- While a new profile name is being typed in the window, keys go to it and not to the game.
+windower.register_event('keyboard', function(dik, down, flags, blocked)
+    if ui and ui.key and not blocked and ui.key(dik, down) then return true end
 end)
 
 windower.register_event('unload', function()

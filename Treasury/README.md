@@ -4,7 +4,7 @@ Based on [Ihina's Treasury](https://github.com/Windower/Lua) for Windower 4, ext
 
 ![Treasury window: main panel, profile dialog and inventory window](screenshots/treasury.png)
 
-**Install:** download [Treasury.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/treasury-latest/Treasury.zip), extract it into your Windower `addons/` folder (it replaces the stock Treasury; your `profiles.lua`, `protected.lua` and settings are not in the zip, so updating never overwrites them), then `//lua r treasury`. `//tr ui` opens the window.
+**Install:** download [Treasury.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/treasury-latest/Treasury.zip), extract it into your Windower `addons/` folder (it replaces the stock Treasury; your `profiles.lua`, `protected.lua` and settings are not in the zip, so updating never overwrites them), then `//lua r treasury`. `//tr ui` opens the window. Click **[+ New profile]** in the window, type a name (letters, numbers, `-`, `_`), and press Enter.
 
 An addon that manages the treasure pool for you and keeps your inventory clean of unwanted items. It does three things:
 1. It lots/passes on items in the treasure pool based on per-character rules as defined in the settings file

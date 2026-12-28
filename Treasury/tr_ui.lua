@@ -29,6 +29,8 @@ ui.log = dlog
 local selected = nil    -- profile shown in the dialog
 local armed = nil     -- { target, name }: a [D] that has had its first click (drop needs a second one to confirm)
 local page = 1
+local naming = nil   -- name being typed for a new profile (nil = not naming)
+local shift = false
 ui.status = ''
 
 local WHITE, LABEL, DIM = { 255, 255, 255 }, { 150, 165, 200 }, { 120, 126, 140 }
@@ -239,6 +241,18 @@ local function build_main()
     b.add('')
     ln = b.add('green = loaded, global is always on')
     b.color(ln, 0, CONTENT - 1, LABEL)
+    b.add('')
+    if naming then
+        ln = b.add(fit('New: ' .. naming .. '_', 26) .. '  [Cancel]', { { 28, 35, 'cancel' } })
+        b.color(ln, 0, 4, LABEL)
+        b.color(ln, 5, 5 + #naming, WHITE)
+        b.color(ln, 28, 35, RED)
+        ln = b.add('type a name, Enter = create, Esc = cancel')
+        b.color(ln, 0, CONTENT - 1, DIM)
+    else
+        ln = b.add('[+ New profile]', { { 0, 14, 'new' } })
+        b.color(ln, 0, 14, BLUE)
+    end
     b.add('')
     ln = b.add('[Unload] [Reload file] [Inventory]', { { 0, 7, 'unload' }, { 9, 21, 'reload' }, { 23, 33, 'inv' } })
     b.color(ln, 0, 7, active and BLUE or DIM)
@@ -503,6 +517,7 @@ function ui.open()
 end
 
 function ui.close()
+    naming = nil
     main.is_open = false; main.drag = nil
     if main.frame then main.frame:hide() end
     main:hide_decor()
@@ -607,6 +622,8 @@ local function do_action(action, key)
     else
         armed = nil
     end
+    if action == 'new' then naming = ''; ui.status = ''; main:redraw(); return end
+    if action == 'cancel' then naming = nil; main:redraw(); return end
     if action == 'close' then ui.close(); return end
     if action == 'dclose' then close_window(dlg); selected = nil; main:redraw(); if inv.is_open then inv:redraw() end; return end
     if action == 'iclose' then close_window(inv); main:redraw(); return end
@@ -710,6 +727,52 @@ function ui.wheel(mx, my, delta)
         end
     end
     return main:contains(mx, my)
+end
+
+-- Keyboard while a new profile name is being typed. Returns true when the key is swallowed (every key, so typing
+-- never reaches the game). Names: letters (stored lower case), digits, - and _ (shift + minus), at most 20 characters.
+local DIK = {}
+do
+    local rows = { { 0x10, 'qwertyuiop' }, { 0x1E, 'asdfghjkl' }, { 0x2C, 'zxcvbnm' }, { 0x02, '1234567890' } }
+    for _, r in ipairs(rows) do
+        for i = 1, #r[2] do DIK[r[1] + i - 1] = r[2]:sub(i, i) end
+    end
+    DIK[0x0C] = '-'
+    local pad = { [0x52] = '0', [0x4F] = '1', [0x50] = '2', [0x51] = '3', [0x4B] = '4', [0x4C] = '5', [0x4D] = '6', [0x47] = '7', [0x48] = '8', [0x49] = '9' }
+    for k, v in pairs(pad) do DIK[k] = v end
+end
+
+function ui.key(dik, down)
+    if dik == 0x2A or dik == 0x36 then shift = down and true or false end
+    if not naming or not main.is_open then return false end
+    if not down then return true end
+    if dik == 0x01 then
+        naming = nil
+    elseif dik == 0x1C or dik == 0x9C then
+        local name = naming
+        if name == '' then
+            ui.status = 'Type a name first'
+        elseif (hooks.profiles() or {})[name] then
+            ui.status = '"' .. name .. '" already exists'
+        else
+            local ok, err = hooks.create(name)
+            if ok then
+                naming = nil
+                ui.status = 'Created ' .. name
+                ui.select(name)
+                return true
+            end
+            ui.status = tostring(err or 'Could not create it')
+        end
+    elseif dik == 0x0E then
+        naming = naming:sub(1, -2)
+    else
+        local ch = DIK[dik]
+        if ch == '-' and shift then ch = '_' end
+        if ch and #naming < 20 then naming = naming .. ch end
+    end
+    main:redraw()
+    return true
 end
 
 function ui.destroy()
