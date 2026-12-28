@@ -21,12 +21,13 @@ Windower 4 addons for Final Fantasy XI.
 | [BattleMod (patched)](BattleMod-patched/) | Bug fixes and performance work for the stock BattleMod 3.34 (overlay for the original addon, plus upgraded job filter examples) | [BattleMod-patched.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/battlemod-latest/BattleMod-patched.zip) |
 | [Itemizer (patched)](Itemizer-patched/) | Ihina's Itemizer with a fix for ninjutsu: uses the specific tool already in your inventory instead of falling through to the universal tool (overlay for the original addon) | [Itemizer-patched.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/itemizer-latest/Itemizer-patched.zip) |
 | [Treasury](Treasury/) | Ihina's Treasury with lot/pass/drop profiles (`//tr load dynamis`), a window to browse and edit profiles and add items from your inventory, and drop safeguards (two-click drop, protected items, Linkpearls and Pearlsacks never dropped) | [Treasury.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/treasury-latest/Treasury.zip) |
+| [GeasFete](GeasFete/) | Geas Fete NM tracker: tick off NMs per character, see the pop items still needed (Rollup and Shop tabs), and count items on your other characters through findall | [GeasFete.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/geasfete-latest/GeasFete.zip) |
 
 ## Installing
 
 1. Download the addon's zip from the table above.
 2. Extract it so the addon folder sits inside Windower's `addons/` directory (for example `addons/SkillUp/skillup.lua`).
-3. In game, run `//lua load skillup` (or `trusts` / `quicktrade` / `tidy` / `craft` / `pathos` / `tally`; GearswapRevised loads as `GearswapRevised` after you unload GearSwap).
+3. In game, run `//lua load skillup` (or `trusts` / `quicktrade` / `tidy` / `craft` / `pathos` / `tally` / `geasfete`; GearswapRevised loads as `GearswapRevised` after you unload GearSwap).
 
 **GearInfo (fixed)**, **BattleMod (patched)** and **Itemizer (patched)** are different: they only contain the changed files, so keep the original addon installed and extract the zip over it (see their READMEs).
 
