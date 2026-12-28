@@ -7,6 +7,8 @@ local function eq(a, b, msg) if a ~= b then fails = fails + 1; print('FAIL', msg
 R.set_self('Aryden', 15834, 'Ninja')
 -- action messages as PointWatch reads them
 eq(R.exp_msg(1234, 8, 't'), 'xp', 'message 8 is xp'); eq(R.exp_msg(100, 105, 't'), 'xp', 'message 105 is xp'); eq(R.core('xp'), 1334, 'xp total')
+eq(R.exp_msg(45000, 253, 't'), 'xp', 'message 253 (EXP chain) is xp'); eq(R.core('xp'), 46334, 'chain xp is counted as well'); R.exp_msg(-45000, 253, 't'); R.exp_msg(0, 253, 't'); eq(R.core('xp'), 46334, 'zero and negative amounts are ignored')
+R.wipe(); eq(R.exp_msg(1234, 8, 't'), 'xp'); eq(R.exp_msg(100, 105, 't'), 'xp')   -- back to 1334 for the lines below
 eq(R.exp_msg(300, 371, 't'), 'lp', '371 is limit points'); eq(R.exp_msg(200, 372, 't'), 'lp', '372 is limit points'); eq(R.core('lp'), 500, 'lp total')
 eq(R.exp_msg(56, 718, 't'), 'cp', '718 capacity'); eq(R.exp_msg(44, 735, 't'), 'cp', '735 capacity'); eq(R.core('cp'), 100, 'cp total')
 eq(R.exp_msg(300, 809, 't'), 'ep', '809 exemplar'); eq(R.exp_msg(10, 810, 't'), 'ep', '810 exemplar'); eq(R.core('ep'), 310, 'ep total')

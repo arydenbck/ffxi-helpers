@@ -70,7 +70,9 @@ rewards.OLD_DEFAULT_PINS = 'xp,cp,jp,mp,ep'      -- 0.7.0's default; moved to th
 -- Conversion rates: 10,000 limit points make a merit point, 30,000 capacity points make a job point (whole points only).
 rewards.LP_PER_MP, rewards.CP_PER_JP = 10000, 30000
 -- Action-message ids that carry a gain in Param 1 (packets 0x029 and 0x02D), as PointWatch reads them.
-rewards.MESSAGES = { [8] = 'xp', [105] = 'xp', [371] = 'lp', [372] = 'lp', [718] = 'cp', [735] = 'cp', [809] = 'ep', [810] = 'ep' }
+-- 253 is the experience message while an EXP chain is running ("EXP chain #n! <you> gains <number> experience points"): during a mass
+-- pull almost every kill is a chain kill, so leaving it out counted only the first kill of each chain.
+rewards.MESSAGES = { [8] = 'xp', [105] = 'xp', [253] = 'xp', [371] = 'lp', [372] = 'lp', [718] = 'cp', [735] = 'cp', [809] = 'ep', [810] = 'ep' }
 
 -- every definition in the order the settings list shows them: { key, name, kind }
 function rewards.all()
@@ -296,7 +298,7 @@ end
 
 -- ---- points from the action messages (packets 0x029 and 0x02D) ----
 -- Returns the item key it counted, or nil.
-function rewards.exp_msg(amount, message, how)
+function rewards.exp_msg(amount, message, how, p2)
     local key = rewards.MESSAGES[message]
     if not key or type(amount) ~= 'number' or amount <= 0 then return nil end
     if st.seg == nil then                          -- stopped: not counted, but the start point moves so merit / job point rollover stays right
@@ -311,7 +313,7 @@ function rewards.exp_msg(amount, message, how)
     if key == 'lp' and st.lpv.now then st.lpv.now = (st.lpv.now + amount) % rewards.LP_PER_MP end
     if key == 'cp' and st.cp_cur then st.cp_cur = (st.cp_cur + amount) % rewards.CP_PER_JP end
     st.counts[key] = (st.counts[key] or 0) + 1
-    note('message', string.format('+%d %s (message %d, %s)', amount, key, message, how or '?'))
+    note('message', string.format('+%d %s (message %d, %s%s)', amount, key, message, how or '?', p2 and (', param2 ' .. tostring(p2)) or ''))
     return key
 end
 

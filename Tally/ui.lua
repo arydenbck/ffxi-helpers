@@ -84,7 +84,7 @@ function ui.layout(s, pg, mode)
     local pages = num_pages()
     if pg > pages then pg = pages end
     if pg < 1 then pg = 1 end
-    add(fit(' Tally - Settings', 23) .. '[X]', { { 23, 25, 'close' } })
+    add(fit(' Tally ' .. ((_addon and _addon.version) and (_addon.version .. ' ') or '') .. '- Settings', 23) .. '[X]', { { 23, 25, 'close' } })
     add('')
     chip_rows({ { 'Columns', mode == 'cols', 'tab', 'cols' }, { 'Report', mode == 'report', 'tab', 'report' }, { 'Rewards', mode == 'rewards', 'tab', 'rewards' } })
     add('')

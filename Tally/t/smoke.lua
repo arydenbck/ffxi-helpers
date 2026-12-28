@@ -69,7 +69,7 @@ assert(H(3, px + 40, py + 40, 0, false) == true and H(4, 5, 5, 0, false) == true
 assert(H(7, px + 40, py + 40, 1, false) == true, 'wheel over panel swallowed'); assert(H(7, 5, 5, 1, false) == nil, 'wheel elsewhere not')
 -- the gear opens the settings window
 assert(H(1, px + 4 + 4, py + 4 + 4, 0, false) == true, 'gear click swallowed'); H(2, px + 8, py + 8, 0, false)
-local function settings_box() for i = 1, #boxes do if boxes[i].text:find('Tally %- Settings') then return boxes[i] end end end
+local function settings_box() for i = 1, #boxes do if boxes[i].text:find('Tally .*%- Settings') then return boxes[i] end end end
 tick(); tick(); assert(settings_box() and settings_box().shown, 'settings window open')
 assert(require('rewards_ui').is_open(), 'the Rewards window opens by itself when Tally loads')
 H(1, px + 8, py + 8, 0, false); H(2, px + 8, py + 8, 0, false); tick(); assert(settings_box().shown == false, 'gear again closes it')
@@ -167,7 +167,7 @@ do
   local win; for i = 1, #boxes do if boxes[i].shown and boxes[i].text:find('Gained', 1, true) and boxes[i].text:find('Rolling', 1, true) then win = boxes[i] end end
   assert(win, 'rewards window has the Rolling column'); local pt = plain(win.text); assert(pt:find('STOPPED') and pt:find('%[Start%]'), 'rewards window shows STOPPED and [Start]: ' .. pt)
   assert(ru.hit(win.x + CW * (2 + 29), win.y + LH * 0.5) == 'run', 'the Start/Stop button is on the title line, in the middle'); assert(not pt:find('%[Refresh%] %[Reset%] %[St'), 'and no longer on the button line')
-  assert(ru.hit(win.x + CW * (2 + 47 + 1), win.y + LH * 0.5) == 'close', '[X] is still at the right')
+  assert(ru.hit(win.x + CW * (2 + 49 + 1), win.y + LH * 0.5) == 'close', '[X] is still at the right')
   swing(); tick(); tick(); assert(not R.is_stopped(), 'the first fight after a zone change starts everything again'); assert(not plain(panel.text):find('%(stopped%)'), 'panel no longer says stopped')
   local again = require('store').players()[1] and require('store').players()[1].total or 0
   assert(again > before, 'the combat action that started it was recorded: ' .. again .. ' vs ' .. before)
@@ -286,8 +286,10 @@ do
     assert(ru.hit(win.x + CW * 1, win.y + LH * 0.5) == 'settings', 'gear zone on the rewards header')
     assert(ru.click(win.x + CW * 1, win.y + LH * 0.5) and uiw.is_open() and uiw.tab() == 'rewards', 'gear opens settings on the Rewards tab')
     tick(); tick()
-    local sw; for i = 1, #boxes do if boxes[i].text:find("Tally %- Settings") and boxes[i].shown then sw = boxes[i] end end
+    local sw; for i = 1, #boxes do if boxes[i].text:find("Tally .*%- Settings") and boxes[i].shown then sw = boxes[i] end end
     assert(sw, 'settings window title is Tally - Settings')
+    assert(sw.text:find('Tally ' .. _addon.version .. ' %- Settings'), 'settings title carries the version: ' .. sw.text:sub(1, 40))
+    cmd('version'); assert(chat[#chat]:find(_addon.version, 1, true), 'version command: ' .. tostring(chat[#chat]))
     uiw.close()
   end
   cmd('rewards', 'report', 'me'); assert(chat[#chat]:find('showed') or chat[#chat]:find('queued'), 'report: ' .. chat[#chat])
@@ -309,6 +311,13 @@ do
   cmd('cols', 'on', 'rxp'); handlers['incoming chunk'](0x02D, { ['Param 1'] = 77, Message = 105 })
   handlers['action']({ actor_id = 1, category = 1, targets = { { id = 100, actions = { { message = 1, param = 90, animation = 0 } } } } }); tick()
   assert(plain(panel.text):find('87'), 'xp column shows on my row: ' .. plain(panel.text)); cmd('cols', 'off', 'rxp')
+  -- a seven-digit gain must not run into the item name ("Conquest Points+1,362,396")
+  R.wipe(); R.set_self('Aryden', 15834, 'Ninja', 0); R.snapshot({ ['Conquest Points (San d\'Oria)'] = 100 }, 0x113); R.snapshot({ ['Conquest Points (San d\'Oria)'] = 1362496 }, 0x113)
+  do local ls = ru.layout({ rewards = { pins = 'conq' } }); local row
+    for _, l in ipairs(ls) do if l:find('Conquest', 1, true) then row = l end end
+    assert(row and row:find('Conquest Points +%+1,362,396'), 'conquest row has a space before the number: ' .. tostring(row))
+    local w = #ls[1]; for i, l in ipairs(ls) do assert(#l == w, 'line ' .. i .. ' is as wide as the title: ' .. #l .. ' vs ' .. w) end
+  end
 end
 -- ---- abilities window ----
 do

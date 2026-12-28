@@ -1,6 +1,6 @@
 _addon.name     = 'Tally'
 _addon.author   = 'Aryden / Claude'
-_addon.version  = '0.9.3'
+_addon.version  = '0.9.6'
 _addon.commands = { 'tally', 'tt' }
 
 -- Tally: live combat parser for you, party, alliance, pets and trusts, with the "Compact" UI (bar rows, hover tooltip,
@@ -442,7 +442,7 @@ windower.register_event('incoming chunk', function(id, data)
     end
     if id == 0x02D and packets_ok then            -- kill messages: experience, limit, capacity and exemplar points (as PointWatch reads them)
         local ok, p = pcall(packets.parse, 'incoming', data)
-        if ok and p and rewards.exp_msg(p['Param 1'], p['Message'], '0x02D') then rewards_ui.refresh() end
+        if ok and p and rewards.exp_msg(p['Param 1'], p['Message'], '0x02D', p['Param 2']) then rewards_ui.refresh() end
         return
     end
     if id == 0x061 and packets_ok then            -- character stats: Unity points, current exemplar points
@@ -464,7 +464,7 @@ windower.register_event('incoming chunk', function(id, data)
     local ok, p = pcall(packets.parse, 'incoming', data)
     if not ok or not p then return end
     local m = p['Message']
-    if rewards.MESSAGES[m] then rewards.exp_msg(p['Param 1'], m, '0x029') end
+    if rewards.MESSAGES[m] then rewards.exp_msg(p['Param 1'], m, '0x029', p['Param 2']) end
     if paused then return end
     if m == 6 or m == 20 then
         local target = p['Target']
@@ -988,6 +988,8 @@ windower.register_event('addon command', function(cmd, ...)
         elseif sub == 'close' or sub == 'hide' then abilities_ui.close()
         elseif sub == 'min' or sub == 'minimize' or sub == 'max' or sub == 'maximize' then abilities_ui.set_collapsed(sub == 'min' or sub == 'minimize'); say('Abilities window %s', abilities_ui.collapsed() and 'minimized' or 'expanded')
         else abilities_ui.toggle() end
+    elseif cmd == 'version' or cmd == 'ver' then
+        say('Tally version %s', _addon.version)
     elseif cmd == 'status' then
         local players = 0
         for _ in pairs(store.players()) do players = players + 1 end

@@ -8,8 +8,12 @@ local metrics = require('metrics')
 local gear = require('gear')
 local g = gear.new()
 
-local W = 54              -- characters per line, margins included
-local CONTENT = 50
+-- Columns: Item | Gained | Spent | Rolling | /hour. Item is 16 wide so a 15-letter name ("Conquest Points") keeps a space before
+-- the number even when Gained is at its widest ("+10,000,000" is 11).
+local NW, GW, SW, RW, HW = 16, 11, 8, 9, 8
+local CONTENT = NW + GW + SW + RW + HW      -- 52
+local W = CONTENT + 4                       -- characters per line, margins included
+local MINC = CONTENT - 7                    -- column of the [-] button; [X] is 4 columns after it
 local frame, settings, hooks
 local is_open, pending, drag = false, false, nil
 local lines, zones = {}, {}
@@ -33,13 +37,13 @@ function M.layout(s)
     local function add(c, z, col) out[#out + 1] = framed(c); zs[#out] = z or {}; cols[#out] = col; return #out end
     local rs = s.rewards or {}
     local btn = rewards.is_stopped() and '[Start]' or '[Stop]'          -- centred in the space between the title and [-]
-    local from = 16 + math.floor((43 - 16 - #btn) / 2)
+    local from = 16 + math.floor((MINC - 16 - #btn) / 2)
     local mini = rs.collapsed and true or false
-    add(fit(' Tally - Rewards', from) .. fit(btn, 43 - from) .. (mini and '[+]' or '[-]') .. ' [X]', { { 47, 49, 'close' }, { 43, 45, 'min' }, { -2, -1, 'settings' }, { from, from + #btn - 1, 'run' } }, { 255, 255, 255 })
+    add(fit(' Tally - Rewards', from) .. fit(btn, MINC - from) .. (mini and '[+]' or '[-]') .. ' [X]', { { MINC + 4, MINC + 6, 'close' }, { MINC, MINC + 2, 'min' }, { -2, -1, 'settings' }, { from, from + #btn - 1, 'run' } }, { 255, 255, 255 })
     if mini then return out, zs, cols end                            -- minimized: the title bar only
     add(string.format('since %s   %s%s', os.date('%H:%M', rewards.since()), metrics.fmt_time(rewards.elapsed()), rewards.is_stopped() and '   STOPPED' or ''), nil, rewards.is_stopped() and { 255, 190, 90 } or { 150, 165, 200 })
     add('')
-    add(fit('Item', 15) .. rfit('Gained', 10) .. rfit('Spent', 8) .. rfit('Rolling', 9) .. rfit('/hour', 8), nil, { 150, 165, 200 })
+    add(fit('Item', NW) .. rfit('Gained', GW) .. rfit('Spent', SW) .. rfit('Rolling', RW) .. rfit('/hour', HW), nil, { 150, 165, 200 })
     local rows = rewards.rows(rs.pins or rewards.DEFAULT_PINS)
     local missing = false
     if #rows == 0 then add('nothing pinned: settings > Rewards', nil, { 120, 126, 140 }) end
@@ -50,7 +54,7 @@ function M.layout(s)
         local roll = (r.known and (r.value or 0) > 0) and rewards.short(r.rolling or 0) or ''
         if not r.known and r.key ~= 'gil' then missing = true end
         local col = (not r.known and { 120, 126, 140 }) or ((r.value or 0) > 0 and { 120, 235, 120 }) or { 235, 235, 235 }
-        add(fit(r.label, 15) .. rfit(gained, 10) .. rfit(spent, 8) .. rfit(roll, 9) .. rfit(per, 8), nil, col)
+        add(fit(r.label, NW - 1) .. ' ' .. rfit(gained, GW) .. rfit(spent, SW) .. rfit(roll, RW) .. rfit(per, HW), nil, col)
     end
     add('')
     if missing and not rewards.has_snapshot() then

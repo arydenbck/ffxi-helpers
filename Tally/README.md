@@ -1,4 +1,4 @@
-# Tally (version 0.9.3)
+# Tally (version 0.9.6)
 
 > ## ⬇️ Download
 > **[Download Tally.zip](https://github.com/arydenbck/ffxi-helpers/releases/download/tally-latest/Tally.zip)**. Extract it into your Windower `addons/` folder, then load it in game with `//lua load tally`.
@@ -112,7 +112,7 @@ Commands: `//tt rewards [open|close|reset|refresh|report [channel]|save [name]|a
 
 ## When a report comes up empty
 
-If a report has nothing to post, Tally now says why in chat. After a zone change Tally is stopped and ignores everything until it sees combat (or you type `//tt start`); the message tells you when that is the reason and how many action packets were ignored. `//tt status` prints the same state any time: recording or stopped, the clock, how many players are recorded, action packets seen and ignored, and whether the panel is expanded, minimized or hidden. With `//tt debug on`, the log also records the zone stop, each ignored packet right after zoning (the first 25: category, actor, why it did not count as combat) and the moment recording starts again.
+If a report has nothing to post, Tally now says why in chat. After a zone change Tally is stopped and ignores everything until it sees combat (or you type `//tt start`); the message tells you when that is the reason and how many action packets were ignored. `//tt version` prints the installed version, and the Settings window title shows it too. `//tt status` prints the same state any time: recording or stopped, the clock, how many players are recorded, action packets seen and ignored, and whether the panel is expanded, minimized or hidden. With `//tt debug on`, the log also records the zone stop, each ignored packet right after zoning (the first 25: category, actor, why it did not count as combat) and the moment recording starts again.
 
 ## Minimize the panel
 
